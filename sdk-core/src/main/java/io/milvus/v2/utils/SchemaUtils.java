@@ -288,7 +288,8 @@ public class SchemaUtils {
         StructArrayFieldSchema.Builder builder = StructArrayFieldSchema.newBuilder()
                 .setName(structSchema.getName())
                 .setDescription(structSchema.getDescription())
-                .setNullable(Boolean.TRUE.equals(structSchema.getNullable()));
+                .setNullable(Boolean.TRUE.equals(structSchema.getNullable()))
+                .setExternalField(structSchema.getExternalField());
 
         List<KeyValuePair> typeParamsList = AssembleKvPair(structSchema.getTypeParams());
         if (CollectionUtils.isNotEmpty(typeParamsList)) {
@@ -580,7 +581,8 @@ public class SchemaUtils {
                 CreateCollectionReq.StructFieldSchema.builder()
                         .name(structSchema.getName())
                         .description(structSchema.getDescription())
-                        .nullable(structSchema.getNullable());
+                        .nullable(structSchema.getNullable())
+                        .externalField(structSchema.getExternalField());
         List<KeyValuePair> structTypeParams = structSchema.getTypeParamsList();
         if (CollectionUtils.isNotEmpty(structTypeParams)) {
             structTypeParams.forEach((kv) -> builder.typeParam(kv.getKey(), kv.getValue()));
@@ -797,6 +799,7 @@ public class SchemaUtils {
                 .description(addFieldReq.getDescription())
                 .fields(fields)
                 .maxCapacity(addFieldReq.getMaxCapacity())
+                .externalField(addFieldReq.getExternalField())
                 .build();
     }
 

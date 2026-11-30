@@ -90,6 +90,7 @@ class CollectionStructFieldTest extends BaseTest {
                         .build())
                 .typeParam("mmap.enabled", "true")
                 .typeParam("warmup", "{\"policy\":\"async\"}")
+                .externalField("ext_metadata")
                 .build();
 
         client_v2.addCollectionStructField(request);
@@ -104,6 +105,7 @@ class CollectionStructFieldTest extends BaseTest {
         Assertions.assertEquals("metadata", structSchema.getName());
         Assertions.assertEquals("struct field", structSchema.getDescription());
         Assertions.assertTrue(structSchema.getNullable());
+        Assertions.assertEquals("ext_metadata", structSchema.getExternalField());
         Assertions.assertEquals("true", getParam(structSchema.getTypeParamsList(), "mmap.enabled"));
         Assertions.assertEquals("{\"policy\":\"async\"}", getParam(structSchema.getTypeParamsList(), "warmup"));
 
