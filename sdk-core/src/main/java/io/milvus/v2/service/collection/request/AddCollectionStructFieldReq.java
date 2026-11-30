@@ -42,6 +42,7 @@ public class AddCollectionStructFieldReq {
     private Boolean nullable;
     private List<FieldSchema> structFields;
     private Map<String, String> typeParams;
+    private String externalField = ""; // external field name mapping
 
     private AddCollectionStructFieldReq(AddCollectionStructFieldReqBuilder builder) {
         this.collectionName = builder.collectionName;
@@ -52,6 +53,7 @@ public class AddCollectionStructFieldReq {
         this.nullable = builder.nullable;
         this.structFields = builder.structFields;
         this.typeParams = builder.typeParams;
+        this.externalField = builder.externalField != null ? builder.externalField : "";
     }
 
     /**
@@ -231,6 +233,36 @@ public class AddCollectionStructFieldReq {
     }
 
     /**
+     * Returns the external field name this struct field maps to.
+     *
+     * <p>On an external collection, this maps the struct-array field to a source struct
+     * column of the collection's external source, and the server matches the struct child
+     * names within that mapped column. It only applies when the collection declares an
+     * external source.
+     *
+     * @return the external field name
+     */
+
+    public String getExternalField() {
+        return externalField;
+    }
+
+    /**
+     * Sets the external field name this struct field maps to.
+     *
+     * <p>On an external collection, this maps the struct-array field to a source struct
+     * column of the collection's external source, and the server matches the struct child
+     * names within that mapped column. It only applies when the collection declares an
+     * external source.
+     *
+     * @param externalField the external field name
+     */
+
+    public void setExternalField(String externalField) {
+        this.externalField = externalField != null ? externalField : "";
+    }
+
+    /**
      * Converts this request into a {@link CreateCollectionReq.StructFieldSchema}.
      *
      * @return the struct field schema
@@ -248,6 +280,7 @@ public class AddCollectionStructFieldReq {
                 .description(description)
                 .maxCapacity(maxCapacity)
                 .structFields(structFields)
+                .externalField(externalField)
                 .build();
         CreateCollectionReq.StructFieldSchema structFieldSchema = SchemaUtils.convertFieldReqToStructFieldSchema(addFieldReq);
         structFieldSchema.setNullable(Boolean.TRUE);
@@ -266,6 +299,7 @@ public class AddCollectionStructFieldReq {
                 ", nullable=" + nullable +
                 ", structFields=" + structFields +
                 ", typeParams=" + typeParams +
+                ", externalField='" + externalField + '\'' +
                 '}';
     }
 
@@ -294,6 +328,7 @@ public class AddCollectionStructFieldReq {
         private Boolean nullable = Boolean.TRUE;
         private List<FieldSchema> structFields = new ArrayList<>();
         private Map<String, String> typeParams = new HashMap<>();
+        private String externalField = "";
 
         private AddCollectionStructFieldReqBuilder() {
         }
@@ -433,6 +468,23 @@ public class AddCollectionStructFieldReq {
                 this.typeParams = new HashMap<>();
             }
             this.typeParams.put(key, value);
+            return this;
+        }
+
+        /**
+         * Sets the external field name this struct field maps to.
+         *
+         * <p>On an external collection, this maps the struct-array field to a source struct
+         * column of the collection's external source, and the server matches the struct child
+         * names within that mapped column. It only applies when the collection declares an
+         * external source.
+         *
+         * @param externalField the external field name
+         * @return this builder
+         */
+
+        public AddCollectionStructFieldReqBuilder externalField(String externalField) {
+            this.externalField = externalField;
             return this;
         }
 

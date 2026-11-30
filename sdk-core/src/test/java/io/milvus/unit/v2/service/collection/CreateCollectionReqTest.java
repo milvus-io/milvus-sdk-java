@@ -681,6 +681,7 @@ class CreateCollectionReqTest {
                 .maxCapacity(20)
                 .nullable(true)
                 .typeParams(Collections.singletonMap("k", "v"))
+                .externalField("ext_chunks")
                 .build();
 
         assertEquals("chunks", struct.getName());
@@ -689,6 +690,7 @@ class CreateCollectionReqTest {
         assertEquals(20, struct.getMaxCapacity());
         assertTrue(struct.getNullable());
         assertEquals(Collections.singletonMap("k", "v"), struct.getTypeParams());
+        assertEquals("ext_chunks", struct.getExternalField());
         assertEquals(DataType.Array, struct.getDataType());
         assertEquals(DataType.Struct, struct.getElementType());
     }
@@ -704,6 +706,31 @@ class CreateCollectionReqTest {
         assertNull(struct.getMaxCapacity());
         assertFalse(struct.getNullable());
         assertTrue(struct.getTypeParams().isEmpty());
+        assertEquals("", struct.getExternalField());
+    }
+
+    @Test
+    void structFieldSchemaNormalizesNullExternalField() {
+        CreateCollectionReq.StructFieldSchema struct = CreateCollectionReq.StructFieldSchema.builder()
+                .name("chunks")
+                .externalField(null)
+                .build();
+        assertEquals("", struct.getExternalField());
+
+        struct.setExternalField(null);
+        assertEquals("", struct.getExternalField());
+    }
+
+    @Test
+    void fieldSchemaNormalizesNullExternalField() {
+        CreateCollectionReq.FieldSchema field = CreateCollectionReq.FieldSchema.builder()
+                .name("chunks")
+                .externalField(null)
+                .build();
+        assertEquals("", field.getExternalField());
+
+        field.setExternalField(null);
+        assertEquals("", field.getExternalField());
     }
 
     @Test
@@ -726,6 +753,9 @@ class CreateCollectionReqTest {
 
         struct.setTypeParams(Collections.singletonMap("k", "v"));
         assertEquals(Collections.singletonMap("k", "v"), struct.getTypeParams());
+
+        struct.setExternalField("ext_chunks");
+        assertEquals("ext_chunks", struct.getExternalField());
 
         CreateCollectionReq.FieldSchema field = CreateCollectionReq.FieldSchema.builder()
                 .name("content")

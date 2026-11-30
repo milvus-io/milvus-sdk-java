@@ -1317,7 +1317,7 @@ public class CreateCollectionReq {
             this.enableMatch = builder.enableMatch;
             this.typeParams = builder.typeParams;
             this.multiAnalyzerParams = builder.multiAnalyzerParams;
-            this.externalField = builder.externalField;
+            this.externalField = builder.externalField != null ? builder.externalField : "";
         }
 
         // Getters and Setters
@@ -1759,7 +1759,7 @@ public class CreateCollectionReq {
 
 
         public void setExternalField(String externalField) {
-            this.externalField = externalField;
+            this.externalField = externalField != null ? externalField : "";
         }
 
         /**
@@ -2572,6 +2572,7 @@ public class CreateCollectionReq {
         private Integer maxCapacity;
         private Boolean nullable = Boolean.FALSE;
         private Map<String, String> typeParams = new HashMap<>();
+        private String externalField = ""; // external field name mapping
 
         private StructFieldSchema(StructFieldSchemaBuilder builder) {
             this.name = builder.name;
@@ -2580,6 +2581,7 @@ public class CreateCollectionReq {
             this.maxCapacity = builder.maxCapacity;
             this.nullable = Boolean.TRUE.equals(builder.nullable);
             this.typeParams = builder.typeParams;
+            this.externalField = builder.externalField != null ? builder.externalField : "";
         }
 
         /**
@@ -2781,6 +2783,36 @@ public class CreateCollectionReq {
             this.typeParams = typeParams;
         }
 
+        /**
+         * Returns the external field name this struct field maps to.
+         *
+         * <p>On an external collection, this maps the struct-array field to a source struct
+         * column of the collection's external source, and the server matches the struct child
+         * names within that mapped column. It only applies when the collection declares an
+         * external source.
+         *
+         * @return the external field name
+         */
+
+        public String getExternalField() {
+            return externalField;
+        }
+
+        /**
+         * Sets the external field name this struct field maps to.
+         *
+         * <p>On an external collection, this maps the struct-array field to a source struct
+         * column of the collection's external source, and the server matches the struct child
+         * names within that mapped column. It only applies when the collection declares an
+         * external source.
+         *
+         * @param externalField the external field name
+         */
+
+        public void setExternalField(String externalField) {
+            this.externalField = externalField != null ? externalField : "";
+        }
+
         @Override
         public String toString() {
             return "StructFieldSchema{" +
@@ -2790,6 +2822,7 @@ public class CreateCollectionReq {
                     ", maxCapacity=" + maxCapacity +
                     ", nullable=" + nullable +
                     ", typeParams=" + typeParams +
+                    ", externalField='" + externalField + '\'' +
                     '}';
         }
 
@@ -2816,6 +2849,7 @@ public class CreateCollectionReq {
             private Integer maxCapacity;
             private Boolean nullable = Boolean.FALSE;
             private Map<String, String> typeParams = new HashMap<>();
+            private String externalField = "";
 
             private StructFieldSchemaBuilder() {
             }
@@ -2912,6 +2946,23 @@ public class CreateCollectionReq {
                     this.typeParams = new HashMap<>();
                 }
                 this.typeParams.put(key, value);
+                return this;
+            }
+
+            /**
+             * Sets the external field name this struct field maps to.
+             *
+             * <p>On an external collection, this maps the struct-array field to a source struct
+             * column of the collection's external source, and the server matches the struct child
+             * names within that mapped column. It only applies when the collection declares an
+             * external source.
+             *
+             * @param externalField the external field name
+             * @return this builder
+             */
+
+            public StructFieldSchemaBuilder externalField(String externalField) {
+                this.externalField = externalField;
                 return this;
             }
 

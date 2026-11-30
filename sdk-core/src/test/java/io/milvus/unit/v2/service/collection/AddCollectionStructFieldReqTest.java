@@ -56,6 +56,7 @@ class AddCollectionStructFieldReqTest {
                 .nullable(true)
                 .structFields(Collections.singletonList(subField))
                 .typeParams(typeParams)
+                .externalField("ext_chunks")
                 .build();
 
         assertEquals("coll", request.getCollectionName());
@@ -66,6 +67,7 @@ class AddCollectionStructFieldReqTest {
         assertTrue(request.getNullable());
         assertEquals(Collections.singletonList(subField), request.getStructFields());
         assertEquals(typeParams, request.getTypeParams());
+        assertEquals("ext_chunks", request.getExternalField());
     }
 
     @Test
@@ -78,6 +80,18 @@ class AddCollectionStructFieldReqTest {
         assertTrue(request.getNullable());
         assertTrue(request.getStructFields().isEmpty());
         assertTrue(request.getTypeParams().isEmpty());
+        assertEquals("", request.getExternalField());
+    }
+
+    @Test
+    void normalizesNullExternalField() {
+        AddCollectionStructFieldReq request = AddCollectionStructFieldReq.builder()
+                .externalField(null)
+                .build();
+        assertEquals("", request.getExternalField());
+
+        request.setExternalField(null);
+        assertEquals("", request.getExternalField());
     }
 
     @Test
@@ -104,6 +118,9 @@ class AddCollectionStructFieldReqTest {
 
         request.setTypeParams(Collections.singletonMap("k", "v"));
         assertEquals(Collections.singletonMap("k", "v"), request.getTypeParams());
+
+        request.setExternalField("ext2");
+        assertEquals("ext2", request.getExternalField());
     }
 
     @Test
@@ -139,6 +156,7 @@ class AddCollectionStructFieldReqTest {
                 .description("desc")
                 .maxCapacity(10)
                 .nullable(true)
+                .externalField("ext_chunks")
                 .structFields(Collections.singletonList(CreateCollectionReq.FieldSchema.builder()
                         .name("content")
                         .dataType(DataType.Text)
@@ -152,6 +170,7 @@ class AddCollectionStructFieldReqTest {
         assertTrue(schema.getNullable());
         assertEquals(DataType.Array, schema.getDataType());
         assertEquals(DataType.Struct, schema.getElementType());
+        assertEquals("ext_chunks", schema.getExternalField());
     }
 
     @Test
