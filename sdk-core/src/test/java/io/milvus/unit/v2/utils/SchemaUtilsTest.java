@@ -160,6 +160,7 @@ public class SchemaUtilsTest {
         StructArrayFieldSchema structField = StructArrayFieldSchema.newBuilder()
                 .setName("clips")
                 .setNullable(true)
+                .setExternalField("ext_clips")
                 .addFields(FieldSchema.newBuilder()
                         .setName("score")
                         .setDataType(DataType.Float)
@@ -177,6 +178,7 @@ public class SchemaUtilsTest {
         Assertions.assertEquals(1, sdkSchema.getFieldSchemaList().size());
         Assertions.assertEquals(1, sdkSchema.getStructFields().size());
         Assertions.assertEquals("clips", sdkSchema.getStructFields().get(0).getName());
+        Assertions.assertEquals("ext_clips", sdkSchema.getStructFields().get(0).getExternalField());
 
         CreateCollectionReq.StructFieldSchema sdkStruct =
                 SchemaUtils.convertFromGrpcStructFieldSchema(structField);
@@ -184,6 +186,7 @@ public class SchemaUtilsTest {
         Assertions.assertEquals(Boolean.TRUE, sdkStruct.getNullable());
         Assertions.assertEquals(1, sdkStruct.getFields().size());
         Assertions.assertEquals("score", sdkStruct.getFields().get(0).getName());
+        Assertions.assertEquals("ext_clips", sdkStruct.getExternalField());
     }
 
     @Test
@@ -226,6 +229,7 @@ public class SchemaUtilsTest {
                 .dataType(io.milvus.v2.common.DataType.Array)
                 .elementType(io.milvus.v2.common.DataType.Struct)
                 .maxCapacity(100)
+                .externalField("ext_clips")
                 .addStructField(AddFieldReq.builder()
                         .fieldName("score")
                         .dataType(io.milvus.v2.common.DataType.Float)
@@ -236,6 +240,7 @@ public class SchemaUtilsTest {
         Assertions.assertEquals("clips", structFieldSchema.getName());
         Assertions.assertEquals(1, structFieldSchema.getFields().size());
         Assertions.assertEquals("score", structFieldSchema.getFields().get(0).getName());
+        Assertions.assertEquals("ext_clips", structFieldSchema.getExternalField());
     }
 
     @Test
@@ -723,6 +728,7 @@ public class SchemaUtilsTest {
                 .name("clips")
                 .nullable(true)
                 .maxCapacity(100)
+                .externalField("ext_clips")
                 .build();
         struct.addField(AddFieldReq.builder()
                 .fieldName("score")
@@ -750,6 +756,7 @@ public class SchemaUtilsTest {
         // row-level nullable inherited by all sub-fields
         Assertions.assertTrue(rpc.getNullable());
         Assertions.assertEquals(3, rpc.getFieldsCount());
+        Assertions.assertEquals("ext_clips", rpc.getExternalField());
 
         // non-nullable scalar sub-field
         FieldSchema score = rpc.getFields(0);
@@ -792,6 +799,7 @@ public class SchemaUtilsTest {
         Assertions.assertTrue(roundTripped.getNullable());
         Assertions.assertEquals(Integer.valueOf(100), roundTripped.getMaxCapacity());
         Assertions.assertEquals(3, roundTripped.getFields().size());
+        Assertions.assertEquals("ext_clips", roundTripped.getExternalField());
 
         CreateCollectionReq.FieldSchema scoreRt = roundTripped.getFields().get(0);
         Assertions.assertEquals(io.milvus.v2.common.DataType.Int64, scoreRt.getDataType());
