@@ -1111,6 +1111,12 @@ public class VectorService extends BaseService {
         if (request.getOutputFields() != null) {
             queryReq.setOutputFields(request.getOutputFields());
         }
+        if (request.getConsistencyLevel() != null) {
+            queryReq.setConsistencyLevel(request.getConsistencyLevel());
+        }
+        if (request.getQueryParams() != null) {
+            queryReq.setQueryParams(request.getQueryParams());
+        }
         if (request.getRlsPrincipal() != null) {
             queryReq.setRlsPrincipal(request.getRlsPrincipal());
         }

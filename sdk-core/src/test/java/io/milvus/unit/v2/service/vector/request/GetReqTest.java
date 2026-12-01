@@ -19,6 +19,7 @@
 
 package io.milvus.unit.v2.service.vector.request;
 
+import io.milvus.v2.common.ConsistencyLevel;
 import io.milvus.v2.service.vector.request.GetReq;
 
 import org.junit.jupiter.api.Tag;
@@ -26,6 +27,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -36,6 +39,8 @@ class GetReqTest {
 
     @Test
     void builderSetsAllFields() {
+        Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put("timezone", "America/Chicago");
         GetReq req = GetReq.builder()
                 .databaseName("db")
                 .collectionName("col")
@@ -44,6 +49,8 @@ class GetReqTest {
                 .partitionNames(Arrays.asList("p0", "p1"))
                 .ids(Arrays.asList(1L, 2L))
                 .outputFields(Collections.singletonList("vector"))
+                .consistencyLevel(ConsistencyLevel.STRONG)
+                .queryParams(queryParams)
                 .build();
 
         assertEquals("db", req.getDatabaseName());
@@ -53,6 +60,8 @@ class GetReqTest {
         assertEquals(Arrays.asList("p0", "p1"), req.getPartitionNames());
         assertEquals(Arrays.asList(1L, 2L), req.getIds());
         assertEquals(Collections.singletonList("vector"), req.getOutputFields());
+        assertEquals(ConsistencyLevel.STRONG, req.getConsistencyLevel());
+        assertEquals(queryParams, req.getQueryParams());
     }
 
     @Test
@@ -66,6 +75,9 @@ class GetReqTest {
         assertNull(req.getPartitionNames());
         assertNull(req.getIds());
         assertNull(req.getOutputFields());
+        assertNull(req.getConsistencyLevel());
+        assertNotNull(req.getQueryParams());
+        assertEquals(0, req.getQueryParams().size());
     }
 
     @Test
@@ -79,6 +91,10 @@ class GetReqTest {
         req.setPartitionNames(Arrays.asList("p2"));
         req.setIds(Collections.singletonList("id1"));
         req.setOutputFields(Collections.singletonList("name"));
+        req.setConsistencyLevel(ConsistencyLevel.BOUNDED);
+        Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put("limit", 10);
+        req.setQueryParams(queryParams);
 
         assertEquals("db2", req.getDatabaseName());
         assertEquals("col2", req.getCollectionName());
@@ -87,6 +103,8 @@ class GetReqTest {
         assertEquals(Arrays.asList("p2"), req.getPartitionNames());
         assertEquals(Collections.singletonList("id1"), req.getIds());
         assertEquals(Collections.singletonList("name"), req.getOutputFields());
+        assertEquals(ConsistencyLevel.BOUNDED, req.getConsistencyLevel());
+        assertEquals(queryParams, req.getQueryParams());
     }
 
     @Test

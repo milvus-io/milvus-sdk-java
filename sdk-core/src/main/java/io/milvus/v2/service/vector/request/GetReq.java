@@ -19,7 +19,11 @@
 
 package io.milvus.v2.service.vector.request;
 
+import io.milvus.v2.common.ConsistencyLevel;
+
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Request parameters for the {@code get} API.
@@ -39,6 +43,11 @@ public class GetReq {
     private List<String> partitionNames;
     private List<Object> ids;
     private List<String> outputFields;
+    private ConsistencyLevel consistencyLevel;
+    // Extra parameters for the underlying query, timezone, time_fields, etc.
+    // Make sure the value can be converted to String by String.valueOf().
+    // For example: {"timezone": "America/Chicago"}
+    private Map<String, Object> queryParams = new HashMap<>();
     private String rlsPrincipal;
     private Boolean skipRls;
 
@@ -50,6 +59,8 @@ public class GetReq {
         this.partitionNames = builder.partitionNames;
         this.ids = builder.ids;
         this.outputFields = builder.outputFields;
+        this.consistencyLevel = builder.consistencyLevel;
+        this.queryParams = builder.queryParams;
         this.rlsPrincipal = builder.rlsPrincipal;
         this.skipRls = builder.skipRls;
     }
@@ -218,6 +229,50 @@ public class GetReq {
     }
 
     /**
+     * Returns the consistency level for the get operation.
+     *
+     * @return the consistency level
+     */
+
+
+    public ConsistencyLevel getConsistencyLevel() {
+        return consistencyLevel;
+    }
+
+    /**
+     * Sets the consistency level for the get operation.
+     *
+     * @param consistencyLevel the consistency level
+     */
+
+
+    public void setConsistencyLevel(ConsistencyLevel consistencyLevel) {
+        this.consistencyLevel = consistencyLevel;
+    }
+
+    /**
+     * Returns the extra parameters for the underlying query, such as timezone, time_fields, etc.
+     *
+     * @return the query parameters
+     */
+
+
+    public Map<String, Object> getQueryParams() {
+        return queryParams;
+    }
+
+    /**
+     * Sets the extra parameters for the underlying query, such as timezone, time_fields, etc.
+     *
+     * @param queryParams the query parameters
+     */
+
+
+    public void setQueryParams(Map<String, Object> queryParams) {
+        this.queryParams = queryParams;
+    }
+
+    /**
      * Returns the row-level security (RLS) principal for the get operation.
      *
      * @return the RLS principal
@@ -271,6 +326,8 @@ public class GetReq {
                 ", partitionNames=" + partitionNames +
                 ", ids=" + ids +
                 ", outputFields=" + outputFields +
+                ", consistencyLevel=" + consistencyLevel +
+                ", queryParams=" + queryParams +
                 ", rlsPrincipal='" + rlsPrincipal + '\'' +
                 ", skipRls=" + skipRls +
                 '}';
@@ -289,6 +346,8 @@ public class GetReq {
         private List<String> partitionNames;
         private List<Object> ids;
         private List<String> outputFields;
+        private ConsistencyLevel consistencyLevel;
+        private Map<String, Object> queryParams = new HashMap<>();
         private String rlsPrincipal;
         private Boolean skipRls;
 
@@ -379,6 +438,32 @@ public class GetReq {
 
         public GetReqBuilder outputFields(List<String> outputFields) {
             this.outputFields = outputFields;
+            return this;
+        }
+
+        /**
+         * Sets the consistency level for the get operation.
+         *
+         * @param consistencyLevel the consistency level
+         * @return this builder
+         */
+
+
+        public GetReqBuilder consistencyLevel(ConsistencyLevel consistencyLevel) {
+            this.consistencyLevel = consistencyLevel;
+            return this;
+        }
+
+        /**
+         * Sets the extra parameters for the underlying query, such as timezone, time_fields, etc.
+         *
+         * @param queryParams the query parameters
+         * @return this builder
+         */
+
+
+        public GetReqBuilder queryParams(Map<String, Object> queryParams) {
+            this.queryParams = queryParams;
             return this;
         }
 
