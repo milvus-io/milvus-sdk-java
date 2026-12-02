@@ -183,6 +183,33 @@ class VectorUtilsTest {
     }
 
     @Test
+    void queryConversionDoesNotDuplicateUserSuppliedIgnoreGrowing() {
+        java.util.Map<String, Object> queryParams = new java.util.HashMap<>();
+        queryParams.put("ignore_growing", "true");
+        QueryRequest request = new VectorUtils().ConvertToGrpcQueryRequest(QueryReq.builder()
+                .collectionName("coll")
+                .queryParams(queryParams)
+                .build());
+
+        assertEquals(1, request.getQueryParamsList().stream()
+                .filter(kv -> "ignore_growing".equals(kv.getKey())).count());
+        assertTrue(request.getQueryParamsList().stream().anyMatch(
+                kv -> "ignore_growing".equals(kv.getKey()) && "true".equals(kv.getValue())));
+    }
+
+    @Test
+    void queryConversionEmitsDefaultIgnoreGrowingWhenKeyAbsent() {
+        QueryRequest request = new VectorUtils().ConvertToGrpcQueryRequest(QueryReq.builder()
+                .collectionName("coll")
+                .build());
+
+        assertEquals(1, request.getQueryParamsList().stream()
+                .filter(kv -> "ignore_growing".equals(kv.getKey())).count());
+        assertTrue(request.getQueryParamsList().stream().anyMatch(
+                kv -> "ignore_growing".equals(kv.getKey()) && "false".equals(kv.getValue())));
+    }
+
+    @Test
     void convertsFunctionWithNullParamsAsEmptyMap() {
         CreateCollectionReq.Function function = CreateCollectionReq.Function.builder()
                 .name("reranker")

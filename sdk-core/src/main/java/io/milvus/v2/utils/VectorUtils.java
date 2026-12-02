@@ -176,10 +176,12 @@ public class VectorUtils {
         }
 
         // ignore growing
-        builder.addQueryParams(KeyValuePair.newBuilder()
-                .setKey(Constant.IGNORE_GROWING)
-                .setValue(String.valueOf(request.isIgnoreGrowing()))
-                .build());
+        if (!queryParams.containsKey(Constant.IGNORE_GROWING)) {
+            builder.addQueryParams(KeyValuePair.newBuilder()
+                    .setKey(Constant.IGNORE_GROWING)
+                    .setValue(String.valueOf(request.isIgnoreGrowing()))
+                    .build());
+        }
 
         // timezone
         if (StringUtils.isNotEmpty(request.getTimezone())) {

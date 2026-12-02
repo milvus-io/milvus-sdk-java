@@ -29,6 +29,7 @@ import io.milvus.grpc.FieldSchema;
 import io.milvus.grpc.QueryRequest;
 import io.milvus.grpc.Status;
 import io.milvus.support.v2.BaseTest;
+import io.milvus.v2.common.ConsistencyLevel;
 import io.milvus.v2.service.vector.request.DeleteReq;
 import io.milvus.v2.service.vector.request.GetReq;
 import io.milvus.v2.service.vector.request.QueryReq;
@@ -39,10 +40,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -110,6 +115,60 @@ class VectorIdExpressionTest extends BaseTest {
         ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
         verify(futureStub).query(captor.capture());
         assertEquals(EXPRESSION, captor.getValue().getExpr());
+    }
+
+    @Test
+    void getForwardsConsistencyLevelAndQueryParams() {
+        Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put("timezone", "America/Chicago");
+        client_v2.get(GetReq.builder().collectionName(COLLECTION).ids(IDS)
+                .consistencyLevel(ConsistencyLevel.STRONG)
+                .queryParams(queryParams)
+                .build());
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(blockingStub).query(captor.capture());
+        QueryRequest request = captor.getValue();
+        assertEquals(ConsistencyLevel.STRONG.getCode(), request.getConsistencyLevelValue());
+        assertFalse(request.getUseDefaultConsistency());
+        assertTrue(request.getQueryParamsList().stream().anyMatch(
+                kv -> "timezone".equals(kv.getKey()) && "America/Chicago".equals(kv.getValue())));
+    }
+
+    @Test
+    void getAsyncForwardsConsistencyLevelAndQueryParams() throws Exception {
+        Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put("timezone", "America/Chicago");
+        client_v2.getAsync(GetReq.builder().collectionName(COLLECTION).ids(IDS)
+                        .consistencyLevel(ConsistencyLevel.STRONG)
+                        .queryParams(queryParams)
+                        .build())
+                .get(1, TimeUnit.SECONDS);
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(futureStub).query(captor.capture());
+        QueryRequest request = captor.getValue();
+        assertEquals(ConsistencyLevel.STRONG.getCode(), request.getConsistencyLevelValue());
+        assertFalse(request.getUseDefaultConsistency());
+        assertTrue(request.getQueryParamsList().stream().anyMatch(
+                kv -> "timezone".equals(kv.getKey()) && "America/Chicago".equals(kv.getValue())));
+    }
+
+    @Test
+    void getForwardsIgnoreGrowingAsSingleQueryParam() {
+        Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put("ignore_growing", true);
+        client_v2.get(GetReq.builder().collectionName(COLLECTION).ids(IDS)
+                .queryParams(queryParams)
+                .build());
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(blockingStub).query(captor.capture());
+        QueryRequest request = captor.getValue();
+        assertEquals(1, request.getQueryParamsList().stream()
+                .filter(kv -> "ignore_growing".equals(kv.getKey())).count());
+        assertTrue(request.getQueryParamsList().stream().anyMatch(
+                kv -> "ignore_growing".equals(kv.getKey()) && "true".equals(kv.getValue())));
     }
 
     @Test
