@@ -178,4 +178,7 @@ mvn -pl sdk-core -Psystem test       # unit + integration + system (Docker)
 - The PR branch must contain exactly one commit; the commit message must carry a `Signed-off-by` trailer
   (DCO check). Squash new work into the single PR commit and force-push with
   `git commit --amend -s` / `git push --force-with-lease`.
+- `CHANGELOG.md` is maintained by maintainers during release preparation only. Do not modify it in a
+  feature/fix/test/CI PR; user-visible release notes are consolidated into a `Prepare for vX.Y.Z` commit
+  from the commits merged since the previous release.
 - Primary remote for upstream is `source` (`milvus-io/milvus-sdk-java`); `origin` is the contributor fork.

@@ -1,15 +1,27 @@
 # Changelog
 
-## Unreleased
+## milvus-sdk-java 3.0.14 (2026-12-02)
 ### Feature
-- Allow V2 clients to opt into zstd compression for gRPC requests and responses.
+- Add consistencyLevel and queryParams to GetReq
+- Support external_field mapping for struct fields
+- Expose lightweight snapshot summaries in ListSnapshotsResp
+- Add configurable LRU capacity to collection caches
+- Support zstd compression for gRPC requests and responses
 
-### Bug
-- Escape VARCHAR primary keys in V2 get, query, and delete ID filters
+## milvus-sdk-java 3.0.13 (2026-11-17)
+### Feature
+- Add listRunningRequests and cancelRequests to MilvusClientV2
+- Support element-level null, nested Array and sub-field add/drop in struct fields
 
 ### Improvement
 - Resolve global cluster topology through DNS SRV records with bounded concurrent probing,
   strict no-rollback recovery, and safe deferred background activation
+
+### Bug
+- Escape VARCHAR primary keys in V2 ID filters and iterator expressions
+- Fix element-filter QueryIterator offset seek and offset-column collision
+- Handle unknown RLS codes and race in BulkWriter flush wait
+- Keep double quotes in BulkWriter CSV values
 
 ## milvus-sdk-java 3.0.12 (2026-10-27)
 ### Improvement
