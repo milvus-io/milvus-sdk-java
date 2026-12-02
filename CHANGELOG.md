@@ -1,5 +1,13 @@
 # Changelog
 
+## milvus-sdk-java 3.0.14 (2026-12-02)
+### Feature
+- Add consistencyLevel and queryParams to GetReq
+- Support external_field mapping for struct fields
+- Expose lightweight snapshot summaries in ListSnapshotsResp
+- Add configurable LRU capacity to collection caches
+- Support zstd compression for gRPC requests and responses
+
 ## milvus-sdk-java 3.0.13 (2026-11-17)
 ### Feature
 - Add listRunningRequests and cancelRequests to MilvusClientV2
