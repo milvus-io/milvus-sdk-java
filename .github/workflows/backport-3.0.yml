@@ -1,10 +1,15 @@
-# Automatically backport every PR merged into master to the 3.0 branch, and keep the
+# Automatically backport every commit merged into master to the 3.0 branch, and keep the
 # backport queue clean by closing redundant backport PRs whose content is already on 3.0.
 #
-# Backport (pull_request_target.closed on merged master PRs): the merge commit is
-# cherry-picked onto a throwaway branch off 3.0 and a `[cherry-pick]` PR into 3.0 is
-# opened. Mergify then auto-merges that PR once its CI checks pass (see .github/mergify.yml).
-# Exclude a PR from backporting by adding the `skip-cherry-pick` label before merging.
+# Backport (push to master): a squash/rebase merge into master fires a `push` event whose
+# `github.sha` is the merged commit. That commit is cherry-picked onto a throwaway branch off
+# 3.0 and a `[cherry-pick]` PR into 3.0 is opened. Mergify then auto-merges that PR once its CI
+# checks pass (see .github/mergify.yml). Exclude a PR from backporting by adding the
+# `skip-cherry-pick` label before merging; the pushed commit is matched back to its PR via the
+# GitHub API and the label is honored.
+#
+# Triggering on `push` instead of `pull_request_target.closed` means closed-but-unmerged PRs
+# never dispatch the workflow (previously a fork close could yield a confusing startup failure).
 #
 # Sweep (push to 3.0 / schedule): when a manual cherry-pick delivers a master change to
 # 3.0, an auto-backport PR for the same change may still be open waiting on CI; Mergify
@@ -20,51 +25,44 @@
 # Branch pushes, PR creation/closing, and branch deletion authenticate with the repository
 # secret `CHERRY_PICK_PAT` (a personal access token with `repo` scope, or fine-grained
 # `contents: write` + `pull-requests: write` scoped to this repository).
+#
+# Note: a `push` trigger executes the workflow file as it exists on the pushed branch, so the
+# backport-under-push and the sweep-under-push only become effective once this updated file is
+# itself merged onto master (for backport) and backported onto 3.0 (for the sweep). Until then
+# the scheduled run (default-branch version) covers the sweep.
 
 name: Backport to 3.0
 
 on:
-  # pull_request_target runs in the base-repo context (repository secrets available) and uses
-  # the workflow definition from the base branch. That is required so merged PRs that came from
-  # forks can still be backported with CHERRY_PICK_PAT. It is safe here because the workflow only
-  # checks out the fixed `3.0` ref and acts on the merge_commit_sha from the event payload; it
-  # never checks out or executes the PR head.
-  pull_request_target:
-    types: [closed]
-  # run the sweep whenever 3.0 moves (e.g. a manual cherry-pick landed) and as a periodic
-  # safety net for pushes that race Mergify's auto-merge.
-  # Note: a `push` trigger executes the workflow file as it exists on the pushed branch, so
-  # the sweep-under-push only becomes effective once this updated file is itself backported
-  # onto 3.0; until then the scheduled run (default-branch version) covers it.
   push:
     branches:
+      - master
       - '3.0'
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
 
 # Least privilege: pushes, PR creation/closing and branch deletion use the PAT
-# (CHERRY_PICK_PAT); the GITHUB_TOKEN is only used by actions/checkout and local git ops,
-# so read is enough.
+# (CHERRY_PICK_PAT); the GITHUB_TOKEN is only used by actions/checkout, local git ops,
+# and the read-only API lookup of the source PR's labels, so read is enough.
 permissions:
   contents: read
-
-# Backport runs are keyed per merge commit so re-dispatch/rerun cannot race on the shared
-# remote branch. Sweep runs (push/schedule, no merge commit) all share the empty group and
-# cancel each other, which is fine because a sweep is idempotent and fast.
-concurrency:
-  group: backport-3.0-${{ github.event.pull_request.merge_commit_sha }}
-  cancel-in-progress: true
+  pull-requests: read
 
 jobs:
   backport:
     name: Backport to 3.0
     runs-on: ubuntu-latest
+    # backport runs are keyed per pushed commit so a re-dispatch/rerun of the same commit
+    # cancels a stale in-flight run, but concurrent merges into master never cancel each
+    # other and the sweep job never joins this group.
+    concurrency:
+      group: backport-3.0-backport-${{ github.sha }}
+      cancel-in-progress: true
     if: >
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.base.ref == 'master' &&
-      !contains(github.event.pull_request.labels.*.name, 'skip-cherry-pick')
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      github.event.deleted != true
     steps:
       - name: Checkout target branch
         uses: actions/checkout@v4
@@ -82,27 +80,36 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Validate merge commit
+      - name: Validate pushed commit
         id: validate
         env:
-          COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+          COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [ -z "$COMMIT" ]; then
-            echo "::error::merge_commit_sha is empty"
+            echo "::notice::pushed commit SHA is empty; nothing to backport"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Mergify squash-merges into master, so a push must carry exactly one commit.
+          # Reject multi-commit pushes loudly instead of backporting only the head commit
+          # (github.sha), which would silently drop the earlier commits.
+          COMMIT_COUNT=$(jq 'length' <<< '${{ toJson(github.event.commits) }}')
+          if [ "$COMMIT_COUNT" -ne 1 ]; then
+            echo "::error::push to master carried $COMMIT_COUNT commits (expected 1); squash merges are single-commit, a multi-commit push needs a manual backport"
             exit 1
           fi
           git fetch origin master
           if ! git rev-parse --verify --quiet "$COMMIT^{commit}" >/dev/null; then
-            echo "::error::merge commit '$COMMIT' does not exist"
+            echo "::error::pushed commit '$COMMIT' does not exist"
             exit 1
           fi
           if ! git merge-base --is-ancestor "$COMMIT" origin/master; then
-            echo "::error::merge commit '$COMMIT' is not on 'master'"
+            echo "::error::pushed commit '$COMMIT' is not on 'master'"
             exit 1
           fi
           if git merge-base --is-ancestor "$COMMIT" HEAD; then
-            echo "::notice::merge commit '$COMMIT' is already on '3.0'; nothing to backport"
+            echo "::notice::pushed commit '$COMMIT' is already on '3.0'; nothing to backport"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -110,16 +117,40 @@ jobs:
           # use git's --grep filter and capture the output: a `grep -q` early-exit would be
           # killed by SIGPIPE under pipefail and misreport a match as failure.
           if [ -n "$(git log HEAD --format=%B --grep="cherry picked from commit ${FULL_SHA}")" ]; then
-            echo "::notice::merge commit '$COMMIT' was already cherry-picked onto '3.0'; nothing to backport"
+            echo "::notice::pushed commit '$COMMIT' was already cherry-picked onto '3.0'; nothing to backport"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-      - name: Create cherry-pick branch
-        id: branch
+      - name: Check skip-cherry-pick label on source PR
+        id: skipcheck
         if: steps.validate.outputs.skip != 'true'
         env:
-          COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+          COMMIT: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Match the pushed commit back to the PR that merged it into master and honor its
+          # skip-cherry-pick label. Filtering on base.ref == master and merged_at != null
+          # makes the lookup deterministic when a commit is associated with several PRs
+          # (e.g. a backport or revert PR). A direct push with no such PR proceeds.
+          PR_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${COMMIT}/pulls" \
+            --jq '[.[] | select(.base.ref == "master" and .merged_at != null)][0]' 2>/tmp/pr_lookup_err || true)
+          if [ -z "$PR_JSON" ] || [ "$PR_JSON" = "null" ]; then
+            echo "::notice::no merged master PR found for ${COMMIT}; proceeding with backport"
+            exit 0
+          fi
+          LABELS=$(printf '%s' "$PR_JSON" | jq -r '.labels // [] | .[].name' 2>/dev/null || true)
+          if printf '%s\n' "$LABELS" | grep -x 'skip-cherry-pick' >/dev/null; then
+            echo "::notice::source PR carries the skip-cherry-pick label; skipping backport"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create cherry-pick branch
+        id: branch
+        if: steps.validate.outputs.skip != 'true' && steps.skipcheck.outputs.skip != 'true'
+        env:
+          COMMIT: ${{ github.sha }}
         run: |
           SHORT_SHA=$(git rev-parse --short "$COMMIT")
           # unique per run AND attempt (GITHUB_RUN_ID): the plain name would be predictable,
@@ -130,16 +161,16 @@ jobs:
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: Cherry-pick the merge commit
+      - name: Cherry-pick the pushed commit
         id: cherrypick
-        if: steps.validate.outputs.skip != 'true'
+        if: steps.validate.outputs.skip != 'true' && steps.skipcheck.outputs.skip != 'true'
         env:
-          COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+          COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           PARENT_COUNT=$(git rev-list --parents -n 1 "$COMMIT" | awk '{print NF}')
           if [ "$PARENT_COUNT" -gt 2 ]; then
-            echo "::warning::merge commit '$COMMIT' has multiple parents; cherry-picking with -m 1 (diff against first parent)"
+            echo "::warning::pushed commit '$COMMIT' has multiple parents; cherry-picking with -m 1 (diff against first parent)"
             CHERRY_PICK_ARGS="-x -m 1"
           else
             CHERRY_PICK_ARGS="-x"
@@ -150,7 +181,7 @@ jobs:
             if [ -n "$(git ls-files -u)" ]; then
               echo "::error::cherry-pick of '$COMMIT' has conflicts; a manual backport to 3.0 is required"
             elif git diff --quiet; then
-              echo "::notice::merge commit '$COMMIT' appears to already be applied on '3.0' (cherry-pick produced an empty change); nothing to backport"
+              echo "::notice::pushed commit '$COMMIT' appears to already be applied on '3.0' (cherry-pick produced an empty change); nothing to backport"
               # leave the working tree clean before skipping the rest of the job
               git cherry-pick --abort 2>/dev/null || true
               echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -165,7 +196,7 @@ jobs:
 
       - name: Check for duplicate content on 3.0
         id: dupcheck
-        if: steps.validate.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true'
+        if: steps.validate.outputs.skip != 'true' && steps.skipcheck.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true'
         run: |
           set -euo pipefail
           git fetch origin 3.0
@@ -184,7 +215,7 @@ jobs:
           fi
 
       - name: Sign off for DCO
-        if: steps.validate.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true' && steps.dupcheck.outputs.skip != 'true'
+        if: steps.validate.outputs.skip != 'true' && steps.skipcheck.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true' && steps.dupcheck.outputs.skip != 'true'
         run: |
           set -euo pipefail
           # If the source commit already carries the author's own DCO attestation,
@@ -207,28 +238,28 @@ jobs:
           git commit --amend -F /tmp/msg
 
       - name: Push branch
-        if: steps.validate.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true' && steps.dupcheck.outputs.skip != 'true'
+        if: steps.validate.outputs.skip != 'true' && steps.skipcheck.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true' && steps.dupcheck.outputs.skip != 'true'
         env:
           BRANCH: ${{ steps.branch.outputs.branch }}
           PUSH_TOKEN: ${{ secrets.CHERRY_PICK_PAT }}
         run: |
           if [ -z "$PUSH_TOKEN" ]; then
-            echo "::error::secrets.CHERRY_PICK_PAT is not configured; add a PAT with 'repo' scope (contents + PR write) and store it as CHERRY_PICK_PAT"
+            echo "::error::secrets.CHERRY_PICK_PAT is not configured; add a classic PAT with 'repo' scope, or a fine-grained PAT with 'contents: write' + 'pull-requests: write', and store it as CHERRY_PICK_PAT"
             exit 1
           fi
           # push with the tokenized URL inline so the PAT is never written into .git/config
           git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
 
       - name: Create pull request
-        if: steps.validate.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true' && steps.dupcheck.outputs.skip != 'true'
+        if: steps.validate.outputs.skip != 'true' && steps.skipcheck.outputs.skip != 'true' && steps.cherrypick.outputs.skip != 'true' && steps.dupcheck.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.CHERRY_PICK_PAT }}
           BRANCH: ${{ steps.branch.outputs.branch }}
           SHORT_SHA: ${{ steps.branch.outputs.short_sha }}
-          COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+          COMMIT: ${{ github.sha }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::secrets.CHERRY_PICK_PAT is not configured; add a PAT with 'repo' scope (contents + PR write) and store it as CHERRY_PICK_PAT"
+            echo "::error::secrets.CHERRY_PICK_PAT is not configured; add a classic PAT with 'repo' scope, or a fine-grained PAT with 'contents: write' + 'pull-requests: write', and store it as CHERRY_PICK_PAT"
             exit 1
           fi
           COMMIT_TITLE=$(git show -s --format=%s "$COMMIT")
@@ -236,7 +267,7 @@ jobs:
           TITLE="[cherry-pick] ${COMMIT_TITLE}"
           BODY_FILE=$(mktemp)
           printf 'Cherry-picks commit `%s` (%s) from `master` to `3.0`.\n\n' "$COMMIT" "$SHORT_SHA" > "$BODY_FILE"
-          printf 'Created automatically by the backport workflow after the PR was merged to master.\n' >> "$BODY_FILE"
+          printf 'Created automatically by the backport workflow after the commit was merged to master.\n' >> "$BODY_FILE"
           if [ -n "$COMMIT_BODY" ]; then
             printf '\n%s\n' "$COMMIT_BODY" >> "$BODY_FILE"
           fi
@@ -284,7 +315,16 @@ jobs:
   sweep:
     name: Close redundant backports
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request_target'
+    # sweeps are idempotent and fast: a stable per-branch group lets concurrent sweeps cancel
+    # each other, and it never collides with the per-commit backport group (a scheduled sweep
+    # therefore cannot cancel an in-flight backport of the same commit).
+    concurrency:
+      group: backport-3.0-sweep-${{ github.ref }}
+      cancel-in-progress: true
+    if: >
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/3.0')
     steps:
       - name: Checkout 3.0
         uses: actions/checkout@v4
@@ -299,7 +339,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::secrets.CHERRY_PICK_PAT is not configured; add a PAT with 'repo' scope and store it as CHERRY_PICK_PAT"
+            echo "::error::secrets.CHERRY_PICK_PAT is not configured; add a classic PAT with 'repo' scope, or a fine-grained PAT with 'contents: write' + 'pull-requests: write', and store it as CHERRY_PICK_PAT"
             exit 1
           fi
 
