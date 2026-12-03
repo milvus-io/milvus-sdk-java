@@ -236,9 +236,10 @@ public class ParquetFileWriter implements FormatFileWriter {
             return;
         }
         Group arrayGroup = group.addGroup(field.getName());
-        Group listGroup = arrayGroup.addGroup(0);
         List<Map<String, Object>> structs = (List<Map<String, Object>>) value;
         for (Map<String, Object> struct : structs) {
+            // Each repeated list group represents an actual element; an empty list has none.
+            Group listGroup = arrayGroup.addGroup(0);
             Group dict = listGroup.addGroup(0);
             for (CreateCollectionReq.FieldSchema subField : field.getFields()) {
                 if (struct.containsKey(subField.getName())) {
