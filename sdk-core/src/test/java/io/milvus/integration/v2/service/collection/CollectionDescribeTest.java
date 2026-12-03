@@ -19,9 +19,18 @@
 
 package io.milvus.integration.v2.service.collection;
 
+import io.milvus.grpc.CollectionSchema;
+import io.milvus.grpc.DataType;
+import io.milvus.grpc.DescribeCollectionResponse;
+import io.milvus.grpc.FieldSchema;
+import io.milvus.grpc.KeyValuePair;
+import io.milvus.grpc.Status;
+import io.milvus.grpc.TypeSchema;
 import io.milvus.support.v2.BaseTest;
 import io.milvus.v2.service.collection.request.*;
 import io.milvus.v2.service.collection.response.DescribeCollectionResp;
+
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -31,9 +40,37 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
 @Tag("integration")
 class CollectionDescribeTest extends BaseTest {
     Logger logger = LoggerFactory.getLogger(CollectionDescribeTest.class);
+
+    @Test
+    void testDescribeCollectionPreservesNestedArraySchema() {
+        TypeSchema typeSchema = TypeSchema.newBuilder()
+                .setArrayElement(TypeSchema.newBuilder()
+                        .setArrayElement(TypeSchema.newBuilder().setLeafType(DataType.Double).setNullable(true))
+                        .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("4")))
+                .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("16"))
+                .build();
+        when(blockingStub.describeCollection(any())).thenReturn(DescribeCollectionResponse.newBuilder()
+                .setStatus(Status.newBuilder().setCode(0))
+                .setSchema(CollectionSchema.newBuilder().setName("nested_arrays")
+                        .addFields(FieldSchema.newBuilder().setName("id")
+                                .setDataType(DataType.Int64).setIsPrimaryKey(true))
+                        .addFields(FieldSchema.newBuilder().setName("bounding_box")
+                                .setDataType(DataType.Array).setElementType(DataType.Array)
+                                .setTypeSchema(typeSchema)
+                                .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("16"))))
+                .build());
+        DescribeCollectionResp response = client_v2.describeCollection(DescribeCollectionReq.builder()
+                .collectionName("nested_arrays").build());
+        Assertions.assertEquals(typeSchema,
+                response.getCollectionSchema().getFieldSchemaList().stream()
+                        .filter(field -> "bounding_box".equals(field.getName())).findFirst().get().getTypeSchema());
+    }
 
     @Test
     void testDescribeCollection() {

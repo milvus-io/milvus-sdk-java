@@ -200,6 +200,10 @@ public class SchemaUtils {
             }
         }
 
+        if (fieldSchema.getTypeSchema() != null) {
+            builder.setTypeSchema(fieldSchema.getTypeSchema());
+        }
+
         // assemble typeParams for FieldSchema
         Map<String, String> typeParams = fieldSchema.getTypeParams() == null ? new HashMap<>() : fieldSchema.getTypeParams();
         if (fieldSchema.getDimension() != null) {
@@ -503,6 +507,9 @@ public class SchemaUtils {
                 .defaultValue(ParamUtils.valueFieldToObject(fieldSchema.getDefaultValue(), fieldSchema.getDataType()))
                 .externalField(fieldSchema.getExternalField())
                 .build();
+        if (fieldSchema.hasTypeSchema()) {
+            schema.setTypeSchema(fieldSchema.getTypeSchema());
+        }
         // server-assigned/derived attributes, populated only by describe_collection
         schema.setFieldId(fieldSchema.getFieldID());
         schema.setIsDynamic(fieldSchema.getIsDynamic());
@@ -713,6 +720,7 @@ public class SchemaUtils {
                 .autoID(addFieldReq.getAutoID())
                 .isNullable(addFieldReq.getIsNullable())
                 .elementNullable(addFieldReq.getElementNullable())
+                .typeSchema(addFieldReq.getTypeSchema())
                 .defaultValue(addFieldReq.getDefaultValue())
                 .enableAnalyzer(addFieldReq.getEnableAnalyzer())
                 .enableMatch(addFieldReq.getEnableMatch())

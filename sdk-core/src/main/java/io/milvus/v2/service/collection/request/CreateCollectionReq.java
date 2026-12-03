@@ -22,6 +22,7 @@ package io.milvus.v2.service.collection.request;
 import com.google.gson.JsonObject;
 import io.milvus.common.clientenum.FunctionType;
 import io.milvus.exception.ParamException;
+import io.milvus.grpc.TypeSchema;
 import org.apache.commons.lang3.StringUtils;
 import io.milvus.v2.common.ConsistencyLevel;
 import io.milvus.v2.common.DataType;
@@ -1280,6 +1281,7 @@ public class CreateCollectionReq {
         private Boolean isClusteringKey = Boolean.FALSE;
         private Boolean autoID = Boolean.FALSE;
         private DataType elementType;
+        private TypeSchema typeSchema;
         private Integer maxCapacity;
         private Boolean isNullable = Boolean.FALSE; // the value/element may be null
         private Boolean elementNullable = Boolean.FALSE; // Array inner elements may be null (for Array/ArrayOfVector struct sub-fields)
@@ -1308,6 +1310,7 @@ public class CreateCollectionReq {
             this.isClusteringKey = builder.isClusteringKey;
             this.autoID = builder.autoID;
             this.elementType = builder.elementType;
+            this.typeSchema = builder.typeSchema;
             this.maxCapacity = builder.maxCapacity;
             this.isNullable = builder.isNullable;
             this.elementNullable = builder.elementNullable;
@@ -1538,6 +1541,26 @@ public class CreateCollectionReq {
 
         public void setElementType(DataType elementType) {
             this.elementType = elementType;
+        }
+
+        /**
+         * Returns the recursive type definition of a nested Array field.
+         *
+         * @return the type schema, or {@code null} when absent
+         */
+        public TypeSchema getTypeSchema() {
+            return typeSchema;
+        }
+
+        /**
+         * Sets the recursive type definition of a nested Array field.
+         * The field uses {@code dataType=Array} and {@code elementType=Array};
+         * the root node describes the outer array, including its capacity.
+         *
+         * @param typeSchema the recursive definition, or {@code null} to clear it
+         */
+        public void setTypeSchema(TypeSchema typeSchema) {
+            this.typeSchema = typeSchema;
         }
 
         /**
@@ -1859,6 +1882,7 @@ public class CreateCollectionReq {
                     ", isClusteringKey=" + isClusteringKey +
                     ", autoID=" + autoID +
                     ", elementType=" + elementType +
+                    ", typeSchema=" + typeSchema +
                     ", maxCapacity=" + maxCapacity +
                     ", isNullable=" + isNullable +
                     ", elementNullable=" + elementNullable +
@@ -1900,6 +1924,7 @@ public class CreateCollectionReq {
             private Boolean isClusteringKey = Boolean.FALSE;
             private Boolean autoID = Boolean.FALSE;
             private DataType elementType;
+            private TypeSchema typeSchema;
             private Integer maxCapacity;
             private Boolean isNullable = Boolean.FALSE;
             private Boolean elementNullable = Boolean.FALSE;
@@ -2041,6 +2066,18 @@ public class CreateCollectionReq {
 
             public FieldSchemaBuilder elementType(DataType elementType) {
                 this.elementType = elementType;
+                return this;
+            }
+
+            /**
+             * Sets the recursive type definition of a nested Array field.
+             * Use with {@code dataType=Array} and {@code elementType=Array}.
+             *
+             * @param typeSchema the recursive array and leaf definition
+             * @return this builder
+             */
+            public FieldSchemaBuilder typeSchema(TypeSchema typeSchema) {
+                this.typeSchema = typeSchema;
                 return this;
             }
 

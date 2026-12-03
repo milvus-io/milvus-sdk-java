@@ -19,6 +19,7 @@
 
 package io.milvus.v2.service.collection.request;
 
+import io.milvus.grpc.TypeSchema;
 import io.milvus.v2.common.DataType;
 import io.milvus.v2.service.collection.request.CreateCollectionReq.FieldSchema;
 import io.milvus.v2.utils.SchemaUtils;
@@ -44,6 +45,7 @@ public class AddFieldReq {
     private Boolean autoID;
     private Integer dimension;
     private DataType elementType;
+    private TypeSchema typeSchema;
     private Integer maxCapacity;
     private Boolean isNullable; // the value/element may be null
     private Boolean elementNullable; // Array inner elements may be null (for Array/ArrayOfVector struct sub-fields)
@@ -72,6 +74,7 @@ public class AddFieldReq {
         this.autoID = builder.autoID != null ? builder.autoID : Boolean.FALSE;
         this.dimension = builder.dimension;
         this.elementType = builder.elementType;
+        this.typeSchema = builder.typeSchema;
         this.maxCapacity = builder.maxCapacity;
         this.isNullable = builder.isNullable != null ? builder.isNullable : Boolean.FALSE;
         this.elementNullable = builder.elementNullable != null ? builder.elementNullable : Boolean.FALSE;
@@ -451,6 +454,26 @@ public class AddFieldReq {
     }
 
     /**
+     * Returns the recursive type definition of a nested Array field.
+     *
+     * @return the type schema, or {@code null} when absent
+     */
+    public TypeSchema getTypeSchema() {
+        return typeSchema;
+    }
+
+    /**
+     * Sets the recursive type definition of a nested Array field.
+     * The field uses {@code dataType=Array} and {@code elementType=Array};
+     * the root node describes the outer array, including its capacity.
+     *
+     * @param typeSchema the recursive definition, or {@code null} to clear it
+     */
+    public void setTypeSchema(TypeSchema typeSchema) {
+        this.typeSchema = typeSchema;
+    }
+
+    /**
      * Sets the maximum number of elements an Array field can hold.
      *
      * @param maxCapacity the max capacity
@@ -596,6 +619,7 @@ public class AddFieldReq {
                 ", autoID=" + autoID +
                 ", dimension=" + dimension +
                 ", elementType=" + elementType +
+                ", typeSchema=" + typeSchema +
                 ", maxCapacity=" + maxCapacity +
                 ", isNullable=" + isNullable +
                 ", elementNullable=" + elementNullable +
@@ -627,6 +651,7 @@ public class AddFieldReq {
         private Boolean autoID;
         private Integer dimension;
         private DataType elementType;
+        private TypeSchema typeSchema;
         private Integer maxCapacity;
         private Boolean isNullable;
         private Boolean elementNullable;
@@ -767,6 +792,18 @@ public class AddFieldReq {
 
         public T elementType(DataType elementType) {
             this.elementType = elementType;
+            return (T) this;
+        }
+
+        /**
+         * Sets the recursive type definition of a nested Array field.
+         * Use with {@code dataType=Array} and {@code elementType=Array}.
+         *
+         * @param typeSchema the recursive array and leaf definition
+         * @return this builder
+         */
+        public T typeSchema(TypeSchema typeSchema) {
+            this.typeSchema = typeSchema;
             return (T) this;
         }
 

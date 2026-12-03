@@ -35,6 +35,73 @@ import java.util.*;
 
 @Tag("unit")
 public class SchemaUtilsTest {
+    @Test
+    void testNestedArraySchemaRoundTrip() {
+        TypeSchema leaf = TypeSchema.newBuilder().setLeafType(DataType.VarChar)
+                .setNullable(true)
+                .addTypeParams(KeyValuePair.newBuilder().setKey("max_length").setValue("128"))
+                .build();
+        TypeSchema inner = TypeSchema.newBuilder().setArrayElement(leaf)
+                .setNullable(true)
+                .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("4"))
+                .build();
+        TypeSchema root = TypeSchema.newBuilder().setArrayElement(inner)
+                .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("16"))
+                .build();
+        // Exercise both two- and three-dimensional schemas without flattening the tree.
+        for (TypeSchema typeSchema : Arrays.asList(root,
+                root.toBuilder().setArrayElement(root).build())) {
+            CreateCollectionReq.FieldSchema field = CreateCollectionReq.FieldSchema.builder()
+                    .name("bounding_box")
+                    .dataType(io.milvus.v2.common.DataType.Array)
+                    .elementType(io.milvus.v2.common.DataType.Array)
+                    .maxCapacity(16)
+                    .typeSchema(typeSchema)
+                    .build();
+            FieldSchema wire = SchemaUtils.convertToGrpcFieldSchema(field);
+            Assertions.assertTrue(wire.hasTypeSchema());
+            Assertions.assertEquals(typeSchema, wire.getTypeSchema());
+            CreateCollectionReq.FieldSchema described = SchemaUtils.convertFromGrpcFieldSchema(wire);
+            Assertions.assertEquals(typeSchema, described.getTypeSchema());
+            Assertions.assertEquals(wire, SchemaUtils.convertToGrpcFieldSchema(described));
+            described.setTypeSchema(null);
+            Assertions.assertFalse(SchemaUtils.convertToGrpcFieldSchema(described).hasTypeSchema());
+            described.setTypeSchema(typeSchema);
+            Assertions.assertEquals(typeSchema, SchemaUtils.convertToGrpcFieldSchema(described).getTypeSchema());
+        }
+    }
+
+    @Test
+    void testAddFieldPreservesNestedArraySchema() {
+        TypeSchema typeSchema = TypeSchema.newBuilder()
+                .setArrayElement(TypeSchema.newBuilder()
+                        .setArrayElement(TypeSchema.newBuilder().setLeafType(DataType.Float))
+                        .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("4")))
+                .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("16"))
+                .build();
+        AddFieldReq request = AddFieldReq.builder().fieldName("bounding_box")
+                .dataType(io.milvus.v2.common.DataType.Array)
+                .elementType(io.milvus.v2.common.DataType.Array)
+                .maxCapacity(16).typeSchema(typeSchema).build();
+        Assertions.assertEquals(typeSchema, request.getTypeSchema());
+        CreateCollectionReq.CollectionSchema collection = CreateCollectionReq.CollectionSchema.builder().build();
+        collection.addField(request);
+        Assertions.assertEquals(typeSchema,
+                SchemaUtils.convertToGrpcFieldSchema(collection.getFieldSchemaList().get(0)).getTypeSchema());
+        request.setTypeSchema(null);
+        Assertions.assertNull(request.getTypeSchema());
+    }
+
+    @Test
+    void testOrdinaryArrayDoesNotGainTypeSchema() {
+        CreateCollectionReq.FieldSchema field = CreateCollectionReq.FieldSchema.builder()
+                .name("tags").dataType(io.milvus.v2.common.DataType.Array)
+                .elementType(io.milvus.v2.common.DataType.Int64).maxCapacity(8).build();
+        FieldSchema wire = SchemaUtils.convertToGrpcFieldSchema(field);
+        Assertions.assertFalse(wire.hasTypeSchema());
+        Assertions.assertNull(SchemaUtils.convertFromGrpcFieldSchema(wire).getTypeSchema());
+    }
+
     private CreateCollectionReq.CollectionSchema buildSchema() {
         CreateCollectionReq.CollectionSchema collectionSchema = CreateCollectionReq.CollectionSchema.builder()
                 .enableDynamicField(true)

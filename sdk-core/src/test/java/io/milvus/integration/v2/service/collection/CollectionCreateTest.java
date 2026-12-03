@@ -19,12 +19,17 @@
 
 package io.milvus.integration.v2.service.collection;
 
+import io.milvus.grpc.CollectionSchema;
 import io.milvus.grpc.CreateCollectionRequest;
+import io.milvus.grpc.FieldSchema;
+import io.milvus.grpc.KeyValuePair;
+import io.milvus.grpc.TypeSchema;
 import io.milvus.support.v2.BaseTest;
 import io.milvus.v2.common.DataType;
 import io.milvus.v2.common.IndexParam;
 import io.milvus.v2.exception.MilvusClientException;
 import io.milvus.v2.service.collection.request.*;
+
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,6 +45,31 @@ import static org.mockito.Mockito.verify;
 
 @Tag("integration")
 class CollectionCreateTest extends BaseTest {
+
+    @Test
+    void testCreateCollectionPreservesNestedArraySchema() throws Exception {
+        TypeSchema typeSchema = TypeSchema.newBuilder()
+                .setArrayElement(TypeSchema.newBuilder()
+                        .setArrayElement(TypeSchema.newBuilder().setLeafType(io.milvus.grpc.DataType.Float))
+                        .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("4")))
+                .addTypeParams(KeyValuePair.newBuilder().setKey("max_capacity").setValue("16"))
+                .build();
+        CreateCollectionReq.CollectionSchema schema = CreateCollectionReq.CollectionSchema.builder().build();
+        schema.addField(AddFieldReq.builder().fieldName("id").dataType(DataType.Int64)
+                .isPrimaryKey(true).build());
+        schema.addField(AddFieldReq.builder().fieldName("vector").dataType(DataType.FloatVector)
+                .dimension(2).build());
+        schema.addField(AddFieldReq.builder().fieldName("bounding_box").dataType(DataType.Array)
+                .elementType(DataType.Array).maxCapacity(16).typeSchema(typeSchema).build());
+        client_v2.createCollection(CreateCollectionReq.builder()
+                .collectionName("nested_arrays").collectionSchema(schema).build());
+        ArgumentCaptor<CreateCollectionRequest> captor = ArgumentCaptor.forClass(CreateCollectionRequest.class);
+        verify(blockingStub).createCollection(captor.capture());
+        CollectionSchema wire = CollectionSchema.parseFrom(captor.getValue().getSchema());
+        FieldSchema boundingBox = wire.getFieldsList().stream()
+                .filter(field -> "bounding_box".equals(field.getName())).findFirst().get();
+        Assertions.assertEquals(typeSchema, boundingBox.getTypeSchema());
+    }
 
     @Test
     void testCreateCollection() {
