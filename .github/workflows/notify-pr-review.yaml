@@ -1,38 +1,81 @@
+# Notify the private runner-agent to review new PRs.
+#
+# Triggered on `pull_request` instead of `pull_request_target`: since ~2026-12-03,
+# `pull_request_target`-triggered runs in this repo have been failing to start
+# (GitHub Actions `startup_failure`) with no matching status-page incident, so the
+# notification flow stopped delivering reviews. `pull_request` runs reliably.
+#
+# Trade-offs of `pull_request` (documented by GitHub):
+# - The pull_request webhook payload is empty for PRs from forks, so
+#   github.event.pull_request.head.repo.full_name is null there and the job guard
+#   skips them; secrets are unavailable to fork PRs under pull_request anyway.
+#   Dispatch a fork PR manually by running this workflow with the `pr_number` input.
+# - Workflows do not run on pull_request activity while a PR has a merge conflict,
+#   so a merge-conflicted PR will not dispatch a review until the conflict is resolved.
+
 name: Notify private PR reviewer
 
-run-name: "notify PR reviewer for PR #${{ github.event.pull_request.number }}"
+run-name: "notify PR reviewer for PR #${{ github.event.pull_request.number || inputs.pr_number }}"
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number to dispatch a review for (e.g. a fork PR)'
+        required: true
+        type: string
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   dispatch:
     name: send PR review dispatch
-    if: github.repository == 'milvus-io/milvus-sdk-java'
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
 
     steps:
       - name: Send repository_dispatch to runner-agent
         env:
-          GH_TOKEN: ${{ secrets.PRIVATE_DISPATCH_TOKEN }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          ACTION: ${{ github.event.action }}
+          # The PR lookup (workflow_dispatch branch) uses the Actions GITHUB_TOKEN with its
+          # pull-requests: read permission; the PAT is only used for the runner-agent dispatch.
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_TOKEN: ${{ secrets.PRIVATE_DISPATCH_TOKEN }}
         run: |
           set -euo pipefail
 
-          if [ -z "$GH_TOKEN" ]; then
+          if [ -z "$DISPATCH_TOKEN" ]; then
             echo "PRIVATE_DISPATCH_TOKEN is not configured" >&2
             exit 1
           fi
 
-          gh api repos/yhmo/runner-agent/dispatches \
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            PR_NUMBER_INPUT="${{ github.event.inputs.pr_number }}"
+            if [ -z "$PR_NUMBER_INPUT" ]; then
+              echo "pr_number input is required for workflow_dispatch" >&2
+              exit 1
+            fi
+            PR_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER_INPUT}" \
+              --jq '{html_url, number, head: .head.sha, base: .base.sha}')
+            PR_URL=$(printf '%s' "$PR_JSON" | jq -r .html_url)
+            PR_NUMBER=$(printf '%s' "$PR_JSON" | jq -r .number)
+            HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r .head)
+            BASE_SHA=$(printf '%s' "$PR_JSON" | jq -r .base)
+            ACTION="workflow_dispatch"
+          else
+            PR_URL=${{ github.event.pull_request.html_url }}
+            PR_NUMBER=${{ github.event.pull_request.number }}
+            HEAD_SHA=${{ github.event.pull_request.head.sha }}
+            BASE_SHA=${{ github.event.pull_request.base.sha }}
+            ACTION=${{ github.event.action }}
+          fi
+
+          GH_TOKEN="$DISPATCH_TOKEN" gh api repos/yhmo/runner-agent/dispatches \
             --method POST \
             --input - <<EOF
           {
