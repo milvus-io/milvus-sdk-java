@@ -30,6 +30,16 @@ jobs:
     steps:
       - uses: actions/checkout@v2
 
+      # Setup JDK with the same Maven cache config as maven.yml (JDK 11, cache: maven) so this
+      # job reuses the ~/.m2/repository cache the main CI populates on the same branch, instead of
+      # re-downloading every dependency from Maven Central (which gets rate-limited with 429s).
+      - name: Setup JDK 11
+        uses: actions/setup-java@v5
+        with:
+          java-version: '11'
+          distribution: 'temurin'
+          cache: maven
+
       - name: Deploy Milvus
         timeout-minutes: 15
         shell: bash
