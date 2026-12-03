@@ -1438,6 +1438,81 @@ public class BulkWriterTest {
     }
 
     @Test
+    void testWriteParquetStructArrayPreservesEmptyNullAndVectorElements() throws Exception {
+        for (boolean nullable : Arrays.asList(false, true)) {
+            CreateCollectionReq.CollectionSchema schema = CreateCollectionReq.CollectionSchema.builder()
+                    .enableDynamicField(false).build();
+            schema.addField(AddFieldReq.builder().fieldName("id").dataType(DataType.Int64)
+                    .isPrimaryKey(true).build());
+            schema.addField(AddFieldReq.builder().fieldName("objects").dataType(DataType.Array)
+                    .elementType(DataType.Struct).maxCapacity(8)
+                    .addStructField(AddFieldReq.builder().fieldName("embedding")
+                            .dataType(DataType.FloatVector).dimension(2).isNullable(true).build())
+                    .build());
+            schema.getStructFields().get(0).setNullable(nullable);
+            List<JsonObject> rows = new ArrayList<>();
+            if (nullable) {
+                rows.add(JsonParser.parseString("{\"id\":1,\"objects\":null}").getAsJsonObject());
+            }
+            rows.add(JsonParser.parseString("{\"id\":2,\"objects\":[]}").getAsJsonObject());
+            rows.add(JsonParser.parseString("{\"id\":3,\"objects\":[{\"embedding\":[1,2]}]}").getAsJsonObject());
+            rows.add(JsonParser.parseString("{\"id\":4,\"objects\":[{\"embedding\":null}]}").getAsJsonObject());
+            rows.add(JsonParser.parseString("{\"id\":5,\"objects\":[{\"embedding\":[1,2]},"
+                    + "{\"embedding\":null},{\"embedding\":[3,4]}]}").getAsJsonObject());
+            rows.add(JsonParser.parseString("{\"id\":6,\"objects\":[{}]}").getAsJsonObject());
+            Map<Long, JsonObject> expected = new HashMap<>();
+            for (JsonObject row : rows) {
+                expected.put(row.get("id").getAsLong(), row);
+            }
+            LocalBulkWriterParam param = LocalBulkWriterParam.newBuilder().withCollectionSchema(schema)
+                    .withLocalPath("/tmp/bulk_writer_parquet_struct_empty")
+                    .withFileType(BulkFileType.PARQUET).build();
+            List<List<String>> files = new ArrayList<>();
+            try (LocalBulkWriter writer = new LocalBulkWriter(param)) {
+                for (JsonObject row : rows) {
+                    writer.appendRow(row);
+                }
+                writer.commit(false);
+                files.addAll(writer.getBatchFiles());
+            }
+            Assertions.assertEquals(1, files.size());
+            final int[] count = {0};
+            new ParquetReaderUtils() {
+                @Override
+                public void readRecord(GenericData.Record record) {
+                    count[0]++;
+                    JsonElement input = expected.get((Long) record.get("id")).get("objects");
+                    if (input.isJsonNull()) {
+                        Assertions.assertNull(record.get("objects"));
+                        return;
+                    }
+                    List<?> actual = (List<?>) record.get("objects");
+                    Assertions.assertNotNull(actual);
+                    Assertions.assertEquals(input.getAsJsonArray().size(), actual.size(),
+                            "An empty Struct array must not become a one-element null array");
+                    for (int i = 0; i < actual.size(); i++) {
+                        GenericData.Record element = (GenericData.Record)
+                                ((GenericData.Record) actual.get(i)).get("element");
+                        Assertions.assertNotNull(element, "Nullable children must not null out the Struct element");
+                        JsonElement vector = input.getAsJsonArray().get(i).getAsJsonObject().get("embedding");
+                        if (vector == null || vector.isJsonNull()) {
+                            Assertions.assertNull(element.get("embedding"));
+                        } else {
+                            List<?> values = (List<?>) element.get("embedding");
+                            Assertions.assertEquals(vector.getAsJsonArray().size(), values.size());
+                            for (int j = 0; j < values.size(); j++) {
+                                Assertions.assertEquals(vector.getAsJsonArray().get(j).getAsFloat(),
+                                        ((GenericData.Record) values.get(j)).get("element"));
+                            }
+                        }
+                    }
+                }
+            }.readParquet(files.get(0).get(0));
+            Assertions.assertEquals(rows.size(), count[0]);
+        }
+    }
+
+    @Test
     void testWriteParquetNullElementsAndNullableSubFieldRoundTrip() {
         // a struct element with a null nullable sub-field and a nested array holding a null
         // element ([1, null, 2]); the Parquet encoding must preserve the array length and
