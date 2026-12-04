@@ -46,7 +46,8 @@ import static io.milvus.param.Constant.UNLIMITED;
  *
  * <p>Unlike the v1 search iterator, pagination is driven by a server-issued token: the first probe
  * returns a token and the iterator passes it back in subsequent calls together with the last-bound
- * distance to fetch the next page. The iterator requires a Milvus server of version 2.5.2 or later.
+ * distance (and the server-issued {@code search_iter_cursor} when present) to fetch the next page.
+ * The iterator requires a Milvus server of version 2.5.2 or later.
  *
  * <p>Results can be post-filtered by an external filter function; in that case the iterator keeps
  * probing until a batch that satisfies the filter is collected. The configured limit caps the total
@@ -271,6 +272,12 @@ public class SearchIteratorV2 {
 
         if (!searchParams.containsKey("search_iter_id")) {
             searchParams.put("search_iter_id", iterInfo.getToken());
+        }
+        String cursor = iterInfo.getCursor();
+        if (StringUtils.isNotEmpty(cursor)) {
+            searchParams.put("search_iter_cursor", cursor);
+        } else {
+            searchParams.remove("search_iter_cursor");
         }
 
         setupGuaranteeTimestamp(response);
