@@ -71,8 +71,23 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-/** Native SDK parity with the Python and REST L0 lifecycle. */
+/**
+ * Native List/Cancel acceptance tests for a disposable Milvus cluster with exactly two
+ * authorized Proxies. Supply their direct endpoints with {@code -Duri} (Proxy A) and
+ * {@code -Drr.proxyB.uri}, their server IDs with {@code -Drr.proxyA.id} and
+ * {@code -Drr.proxyB.id}, and an administrative credential with {@code -Dtoken}.
+ * Run specifically with {@code -Dtest=RunningRequestsTest}; exclude this class from
+ * test plans that lack the required topology.
+ *
+ * <p>Workload cases create, index and load disposable collections. Defaults are
+ * 100,000 rows per collection and 16,384 query vectors. In constrained QA environments,
+ * set {@code -Drr.rows} and {@code -Drr.nq}; smaller inputs can miss the observation
+ * window and will fail rather than report a successful cancellation.
+ */
 public class RunningRequestsTest {
+    private static final int ROWS = Integer.getInteger("rr.rows", 100000);
+    private static final int NQ = Integer.getInteger("rr.nq", 16384);
+    private static final int INSERT_BATCH = 5000;
     private MilvusClientV2 client;
     private MilvusClientV2 peerClient;
     private long nodeId;
@@ -81,6 +96,7 @@ public class RunningRequestsTest {
 
     @BeforeMethod(alwaysRun = true)
     public void connect() {
+        Assert.assertTrue(NQ >= 10 && ROWS >= NQ, "Require rr.rows >= rr.nq >= 10");
         String uri = System.getProperty("uri");
         String peerUri = System.getProperty("rr.proxyB.uri");
         Assert.assertTrue(uri != null && peerUri != null && !uri.equals(peerUri),
@@ -514,7 +530,7 @@ public class RunningRequestsTest {
 
     @Test(groups = {"Smoke"}, dataProvider = "requestTypes")
     public void cancelBatchAcrossProxiesAndImmediatelyUnregister(String kind) throws Exception {
-        final int nq = 16384;
+        final int nq = NQ;
         final int topK = 10;
         String collection = "running_requests_" + UUID.randomUUID().toString().replace("-", "");
         String reason = "java-cross-proxy-" + UUID.randomUUID() + String.join("",
@@ -779,11 +795,11 @@ public class RunningRequestsTest {
 
     private List<BaseVector> prepareWorkload(MilvusClientV2 connection, String collection) {
         int dim = 128;
-        int nq = 16384;
+        int nq = NQ;
         Random random = new Random(1113);
-        for (int start = 0; start < 100000; start += 5000) {
+        for (int start = 0; start < ROWS; start += INSERT_BATCH) {
             List<JsonObject> rows = new ArrayList<>();
-            for (int offset = 0; offset < 5000; offset++) {
+            for (int offset = 0; offset < Math.min(INSERT_BATCH, ROWS - start); offset++) {
                 JsonObject row = new JsonObject();
                 row.addProperty("id", start + offset);
                 JsonArray vector = new JsonArray();
