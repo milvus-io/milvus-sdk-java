@@ -173,6 +173,50 @@ mvn -pl sdk-core -Psystem test       # unit + integration + system (Docker)
   Maven Central, then publishes `sdk-spring-boot-starter` in a separate Temurin 17 step, then creates the GitHub
   release).
 
+## Maven Central publishing limits
+
+Maven Central (Central Portal) enforces **monthly publishing limits per organization**, so a release can be
+blocked even when the build, GPG signing, and upload all succeed. Before planning releases, check the
+[Usage Center](https://central.sonatype.com/publishing/usage) (login required) for the `milvus` organization's
+current thresholds and usage. See the
+[Maven Central Publishing Limits](https://central.sonatype.org/publish/maven-central-publishing-limits/) docs
+and the [Reducing Publishing Usage](https://central.sonatype.org/publish/reducing-publishing-usage/) guide.
+
+- Three metrics are tracked per calendar month per organization: **file count**, **release size**, and
+  **release count**. Each month starts fresh; counters reset on the 1st of the next month. Limits are set at
+  approximately the top 10% of publishers by volume (90th percentile ≈ 1,167 files, 78 MB release size,
+  7 releases per month) and can be adjusted per organization — the Usage Center is the source of truth.
+- Enforcement timeline: the publishing-limits program rolled out during 2026 in a **soft-limit phase**
+  (notifications only, publishing never interrupted) that ran through 2026-09-30; **rate limiting began on
+  2026-10-01**. Releases published before that date were never throttled. For the `milvus` organization the
+  first exceeded month was October 2026 (v3.0.11 + v3.0.12 ≈ 82 MB), which started a 30-day grace period ending
+  **2026-11-27**; November (v2.6.28 ≈ 33 MB + v3.0.13 ≈ 41 MB ≈ 74 MB) stayed below the limit. Enforcement
+  manifests per calendar month: once the grace period has expired, deployments are accepted while the current
+  month's usage is below the threshold and rejected once that month's usage already reaches it. That is why
+  v3.0.14 (2026-12-02) and v3.0.15's core + bulkwriter (2026-12-09) each still published (~41 MB a piece) while
+  the follow-up `milvus-sdk-java-spring-boot-starter` deployment on 2026-12-09 — December usage ≈ 82 MB by then —
+  was the first hard block. Workflow runs whose publish and starter steps both succeed but still report
+  `failure` are failing only at the final GPG-key cleanup step, not on quota.
+- Exceeding a threshold starts a **30-day grace period**; enforcement only begins if the grace period expires
+  while still over the limit. Enforcement is per metric/scope: new releases that keep the organization over the
+  exceeded metric are rejected (the deployment fails with a `Publishing blocked: your organization has reached
+  its monthly ... limit` error). The grace period resets after 2 consecutive months below limits.
+- Typical `milvus-sdk-java` release size: `milvus-sdk-java` ≈ 27.8 MB (dominated by the shaded core jar; the
+  javadoc jar already excludes generated and shaded packages), `milvus-sdk-java-bulkwriter` ≈ 1.1 MB,
+  `milvus-sdk-java-spring-boot-starter` ≈ 0.12 MB → **≈ 29 MB per full release**. Two releases in one calendar
+  month (~58 MB) fit within the ~78 MB release-size limit; three would not. Artifacts already published are
+  never removed by these limits.
+- Commercial-nature artifacts — the policy explicitly names SDKs, clients, drivers, integrations — require
+  Maven Central Publisher Pro from 2026-10-01 **regardless of volume**. Contact
+  `central-support@sonatype.com` to request higher limits / an exemption or evaluate Publisher Pro.
+- Operational notes:
+  - A Central quota rejection fails the workflow's `Publish to Maven Central` step, but earlier deployments in
+    the same run may already have auto-published. Reconcile state in the Usage Center before retrying — Maven
+    coordinates are immutable, and re-uploading an already-published version is rejected as a duplicate.
+  - Do not blindly re-run `publish-release.yaml` after a quota failure; if only one artifact was blocked,
+    publish just that module instead (e.g. `mvn -Prelease -Dmaven.test.skip=true -pl sdk-spring-boot-starter
+    clean deploy` on JDK 17).
+
 ## Git / PR conventions
 
 - The PR branch must contain exactly one commit; the commit message must carry a `Signed-off-by` trailer

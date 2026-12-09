@@ -56,6 +56,24 @@ jobs:
       # to let the module-only build below resolve it.
       - name: Install sdk-core
         run: mvn -pl sdk-core install "-Dmaven.test.skip=true" --batch-mode
+      # The release profile excludes the generated/shaded packages from the javadoc jar to keep the
+      # published artifact small; guard that exclusion so a javadoc-plugin or dependency change cannot
+      # silently regrow the jar. This is the only build that exercises the release-profile javadoc.
+      - name: Verify javadoc jar excludes generated packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn -pl sdk-core -Prelease -Dmaven.test.skip=true --batch-mode package
+          javadoc_jar="$(ls sdk-core/target/milvus-sdk-java-*-javadoc.jar)"
+          python3 -c '
+          import sys, zipfile
+          bad = [n for n in zipfile.ZipFile(sys.argv[1]).namelist()
+                 if n.startswith(("io/milvus/grpc/", "io/milvus/shaded/", "milvus/"))]
+          if bad:
+              print("javadoc jar contains generated/shaded packages:", bad[:10])
+              sys.exit(1)
+          print("ok: javadoc jar is free of generated/shaded packages")
+          ' "$javadoc_jar"
       # BulkWriter must be tested on linux: several unit tests write Parquet files locally and
       # require Hadoop's native WinUtils, which is only bundled for linux. On windows these tests
       # fail with "HADOOP_HOME and hadoop.home.dir are unset" (see PR #2075), so keep this step on
