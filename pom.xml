@@ -257,6 +257,13 @@
                                     <head>Zilliz Cloud only</head>
                                 </tag>
                             </tags>
+                            <!-- Exclude generated and shaded packages from the javadoc jar to keep the
+                                 published artifact small. The dominant content is the generated proto
+                                 classes (io.milvus.grpc.*, milvus.*); io.milvus.shaded.* is kept as a
+                                 defensive no-op since the shaded jars are never on the javadoc source
+                                 path. List the exact io.milvus.grpc package as well as its wildcard so
+                                 direct-package classes are excluded regardless of wildcard semantics. -->
+                            <excludePackageNames>io.milvus.shaded.*,io.milvus.grpc,io.milvus.grpc.*,milvus.*</excludePackageNames>
                         </configuration>
                         <executions>
                             <execution>
