@@ -1,5 +1,12 @@
 # Changelog
 
+## milvus-sdk-java 3.0.15 (2026-12-09)
+### Feature
+- Forward the SearchIteratorV2 cursor across pages
+
+### Bug
+- Preserve empty Struct arrays in Parquet BulkWriter output
+
 ## milvus-sdk-java 3.0.14 (2026-12-02)
 ### Feature
 - Add consistencyLevel and queryParams to GetReq
