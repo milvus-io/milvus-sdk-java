@@ -382,8 +382,9 @@ public class SearchIterator {
         // pass the session ts to search interface
         builder.setGuaranteeTimestamp(ts).build();
 
-        // set default consistency level
-        builder.setUseDefaultConsistency(true);
+        // consistency flags (use_default_consistency / consistency_level) are set by
+        // ParamUtils.convertSearchParam() above, so an explicitly requested level survives the
+        // toBuilder() copy; do not override them here (see issue #2241)
 
         SearchResults response = rpcUtils.retry(() -> blockingStub.get().search(builder.build()));
         String title = String.format("SearchRequest collectionName:%s", searchIteratorParam.getCollectionName());
