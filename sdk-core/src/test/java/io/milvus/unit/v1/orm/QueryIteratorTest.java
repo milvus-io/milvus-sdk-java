@@ -38,6 +38,7 @@ import io.milvus.orm.iterator.QueryIteratorCursor;
 import io.milvus.orm.iterator.RpcStubWrapper;
 import io.milvus.param.Constant;
 import io.milvus.response.QueryResultsWrapper;
+import io.milvus.v2.common.ConsistencyLevel;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
 import io.milvus.v2.service.vector.request.QueryIteratorReq;
 import org.junit.jupiter.api.Tag;
@@ -51,6 +52,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -701,6 +703,86 @@ class QueryIteratorTest {
                 .cursor(cursor)
                 .build();
         assertTrue(req.toString().contains("cursor=" + cursor));
+    }
+
+    @Test
+    void queryIteratorPreservesExplicitStrongConsistencyOnAllRequests() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        when(stub.query(any(QueryRequest.class))).thenReturn(
+                queryResults(Collections.emptyList(), 100L),
+                queryResults(Arrays.asList(1L, 2L), 100L));
+
+        QueryIterator iterator = new QueryIterator(
+                QueryIteratorReq.builder()
+                        .collectionName("test")
+                        .outputFields(Collections.singletonList("id"))
+                        .batchSize(10)
+                        .consistencyLevel(ConsistencyLevel.STRONG)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField(),
+                TEST_COLLECTION_ID);
+        iterator.next();
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(stub, times(2)).query(captor.capture());
+        List<QueryRequest> requests = captor.getAllValues();
+        // the setup-ts query runs without a snapshot, the next batch carries the session ts
+        assertEquals(0L, requests.get(0).getGuaranteeTimestamp());
+        assertEquals(100L, requests.get(1).getGuaranteeTimestamp());
+        for (QueryRequest request : requests) {
+            // an explicit consistency level must not be clobbered by the default flag
+            assertFalse(request.getUseDefaultConsistency());
+            assertEquals(ConsistencyLevel.STRONG.getCode(), request.getConsistencyLevelValue());
+        }
+    }
+
+    @Test
+    void queryIteratorOmittedConsistencyLevelFallsBackToCollectionDefault() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        when(stub.query(any(QueryRequest.class))).thenReturn(queryResults(Collections.emptyList(), 100L));
+
+        new QueryIterator(
+                QueryIteratorReq.builder()
+                        .collectionName("test")
+                        .expr("id > 0")
+                        .batchSize(10)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField(),
+                TEST_COLLECTION_ID);
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(stub).query(captor.capture());
+        assertTrue(captor.getValue().getUseDefaultConsistency());
+    }
+
+    @Test
+    void queryIteratorTransmitsNonZeroConsistencyLevelCode() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        when(stub.query(any(QueryRequest.class))).thenReturn(queryResults(Collections.emptyList(), 100L));
+
+        new QueryIterator(
+                QueryIteratorReq.builder()
+                        .collectionName("test")
+                        .expr("id > 0")
+                        .batchSize(10)
+                        .consistencyLevel(ConsistencyLevel.EVENTUALLY)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField(),
+                TEST_COLLECTION_ID);
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(stub).query(captor.capture());
+        QueryRequest request = captor.getValue();
+        assertFalse(request.getUseDefaultConsistency());
+        // a non-zero code proves the explicit level itself is transmitted, not just the
+        // absence of the default flag (STRONG happens to be the proto default value 0)
+        assertEquals(ConsistencyLevel.EVENTUALLY.getCode(), request.getConsistencyLevelValue());
     }
 
     private static QueryResults queryResults(List<Long> ids, long sessionTs) {
