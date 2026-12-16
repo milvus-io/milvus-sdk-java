@@ -454,8 +454,9 @@ public class QueryIterator {
         // pass the session ts to query interface
         builder.setGuaranteeTimestamp(ts).build();
 
-        // set default consistency level
-        builder.setUseDefaultConsistency(true);
+        // consistency flags (use_default_consistency / consistency_level) are set by
+        // ConvertToGrpcQueryRequest() above, so an explicitly requested level survives the
+        // toBuilder() copy; do not override them here (see issue #2241)
 
         QueryResults response = rpcUtils.retry(() -> blockingStub.get().query(builder.build()));
         String title = String.format("QueryRequest collectionName:%s", queryIteratorReq.getCollectionName());

@@ -30,12 +30,14 @@ import io.milvus.orm.iterator.IteratorCache;
 import io.milvus.orm.iterator.RpcStubWrapper;
 import io.milvus.orm.iterator.SearchIterator;
 import io.milvus.response.QueryResultsWrapper;
+import io.milvus.v2.common.ConsistencyLevel;
 import io.milvus.v2.common.IndexParam;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
 import io.milvus.v2.service.vector.request.SearchIteratorReq;
 import io.milvus.v2.service.vector.request.data.FloatVec;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -45,9 +47,11 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -107,6 +111,89 @@ class SearchIteratorTest {
         exprMethod.setAccessible(true);
         assertEquals("score > 0.5 and pk not in [\"a\\\"b\",\"a\\\\b\",\"line\\nbreak\"]",
                 exprMethod.invoke(iterator, "score > 0.5"));
+    }
+
+    @Test
+    void searchIteratorPreservesExplicitStrongConsistencyOnAllRequests() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        when(stub.search(any(SearchRequest.class))).thenReturn(searchResults(7L));
+
+        SearchIterator iterator = new SearchIterator(
+                SearchIteratorReq.builder()
+                        .collectionName("test")
+                        .vectorFieldName("vector")
+                        .metricType(IndexParam.MetricType.L2)
+                        .vectors(Collections.singletonList(new FloatVec(Arrays.asList(1.0f, 2.0f))))
+                        .consistencyLevel(ConsistencyLevel.STRONG)
+                        .batchSize(2)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField());
+        // the init page holds one row while batchSize is two, forcing radius probes
+        iterator.next();
+
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(stub, times(3)).search(captor.capture());
+        List<SearchRequest> requests = captor.getAllValues();
+        // the initial search runs without a snapshot, subsequent probes carry the session ts
+        assertEquals(0L, requests.get(0).getGuaranteeTimestamp());
+        assertEquals(100L, requests.get(1).getGuaranteeTimestamp());
+        assertEquals(100L, requests.get(2).getGuaranteeTimestamp());
+        for (SearchRequest request : requests) {
+            // an explicit consistency level must not be clobbered by the default flag
+            assertFalse(request.getUseDefaultConsistency());
+            assertEquals(ConsistencyLevel.STRONG.getCode(), request.getConsistencyLevelValue());
+        }
+    }
+
+    @Test
+    void searchIteratorOmittedConsistencyLevelFallsBackToCollectionDefault() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        when(stub.search(any(SearchRequest.class))).thenReturn(searchResults(7L));
+
+        new SearchIterator(
+                SearchIteratorReq.builder()
+                        .collectionName("test")
+                        .vectorFieldName("vector")
+                        .metricType(IndexParam.MetricType.L2)
+                        .vectors(Collections.singletonList(new FloatVec(Arrays.asList(1.0f, 2.0f))))
+                        .batchSize(2)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField());
+
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(stub).search(captor.capture());
+        assertTrue(captor.getValue().getUseDefaultConsistency());
+    }
+
+    @Test
+    void searchIteratorTransmitsNonZeroConsistencyLevelCode() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        when(stub.search(any(SearchRequest.class))).thenReturn(searchResults(7L));
+
+        new SearchIterator(
+                SearchIteratorReq.builder()
+                        .collectionName("test")
+                        .vectorFieldName("vector")
+                        .metricType(IndexParam.MetricType.L2)
+                        .vectors(Collections.singletonList(new FloatVec(Arrays.asList(1.0f, 2.0f))))
+                        .consistencyLevel(ConsistencyLevel.EVENTUALLY)
+                        .batchSize(2)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField());
+
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(stub).search(captor.capture());
+        SearchRequest request = captor.getValue();
+        assertFalse(request.getUseDefaultConsistency());
+        // a non-zero code proves the explicit level itself is transmitted, not just the
+        // absence of the default flag (STRONG happens to be the proto default value 0)
+        assertEquals(ConsistencyLevel.EVENTUALLY.getCode(), request.getConsistencyLevelValue());
     }
 
     private static RpcStubWrapper testStubWrapper(
