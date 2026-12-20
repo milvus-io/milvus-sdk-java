@@ -19,7 +19,11 @@
 
 package io.milvus.bulkwriter.common.clientenum;
 
-/** Decides whether an existing object at the exact target key can be skipped. */
+/**
+ * Zilliz Cloud only. Decides whether an existing object at the exact target key can be skipped.
+ *
+ * @zillizCloudOnly
+ */
 public enum UploadPolicy {
     /** Upload every source file without listing the destination. */
     OVERWRITE,

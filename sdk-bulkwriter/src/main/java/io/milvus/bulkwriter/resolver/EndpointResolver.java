@@ -10,11 +10,13 @@ import java.net.URL;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Resolves the cloud-storage endpoint used by the bulk writer for uploading data files.
+ * Zilliz Cloud only. Resolves the cloud-storage endpoint used by the bulk writer for uploading data files.
  *
  * <p>For Alibaba Cloud OSS, the endpoint is derived from the region and the connection type, and
  * its reachability is verified before being returned. For other clouds, the provided default
- * endpoint is returned unchanged.
+ * endpoint is returned unchanged.</p>
+ *
+ * @zillizCloudOnly
  */
 
 
