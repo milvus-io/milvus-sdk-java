@@ -24,6 +24,7 @@ import io.milvus.exception.ParamException;
 import io.milvus.grpc.DataType;
 import io.milvus.grpc.ElementIndices;
 import io.milvus.grpc.FieldData;
+import io.milvus.grpc.FloatArray;
 import io.milvus.grpc.JSONArray;
 import io.milvus.grpc.KeyValuePair;
 import io.milvus.grpc.LongArray;
@@ -49,7 +50,9 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -151,6 +154,71 @@ class QueryIteratorTest {
             assertEquals(String.valueOf(TEST_COLLECTION_ID),
                     queryParam(request, Constant.COLLECTION_ID));
         }
+    }
+
+    @Test
+    void queryIteratorPropagatesQueryParamsToWire() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        // offset 2 forces a SEEK chunk between the SETUP_TS probe and the NEXT page, so all three
+        // internal phases are exercised.
+        when(stub.query(any(QueryRequest.class))).thenReturn(
+                queryResults(Collections.emptyList(), 100L),
+                queryResults(Arrays.asList(1L, 2L), 100L),
+                queryResults(Collections.singletonList(3L), 100L));
+
+        Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put("calc_distance",
+                "{\"metric_type\":\"L2\",\"field\":\"vector\",\"vector\":[0.1,0.2,0.3,0.4],\"output_name\":\"distance\"}");
+        QueryIterator iterator = new QueryIterator(
+                QueryIteratorReq.builder()
+                        .collectionName("test")
+                        .outputFields(Collections.singletonList("id"))
+                        .batchSize(10)
+                        .offset(2)
+                        .queryParams(queryParams)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField(),
+                TEST_COLLECTION_ID);
+        iterator.next();
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(stub, times(3)).query(captor.capture());
+        List<QueryRequest> requests = captor.getAllValues();
+        // calc_distance (and any queryParams) is only sent on the page-returning NEXT query;
+        // the internal SETUP_TS probe and the SEEK chunks (which fetch and discard up to `offset`
+        // rows) must not carry it.
+        assertNull(queryParam(requests.get(0), "calc_distance"));
+        assertNull(queryParam(requests.get(1), "calc_distance"));
+        assertEquals(queryParams.get("calc_distance"), queryParam(requests.get(2), "calc_distance"));
+    }
+
+    @Test
+    void queryIteratorSurfacesCalcDistanceColumn() {
+        MilvusServiceGrpc.MilvusServiceBlockingStub stub =
+                mock(MilvusServiceGrpc.MilvusServiceBlockingStub.class);
+        when(stub.query(any(QueryRequest.class))).thenReturn(
+                queryResults(Collections.emptyList(), 100L),
+                calcDistanceQueryResults(Arrays.asList(1L, 2L, 3L), Arrays.asList(0.25f, 1.5f, 4.0f), 100L));
+
+        QueryIterator iterator = new QueryIterator(
+                QueryIteratorReq.builder()
+                        .collectionName("test")
+                        .outputFields(Collections.singletonList("id"))
+                        .batchSize(10)
+                        .build(),
+                testStubWrapper(stub),
+                primaryField(),
+                TEST_COLLECTION_ID);
+
+        List<QueryResultsWrapper.RowRecord> page = iterator.next();
+        assertEquals(3, page.size());
+        // the synthetic Float32 "distance" column of each returned row must surface in the record
+        assertEquals(0.25f, ((Number) page.get(0).get("distance")).floatValue());
+        assertEquals(1.5f, ((Number) page.get(1).get("distance")).floatValue());
+        assertEquals(4.0f, ((Number) page.get(2).get("distance")).floatValue());
+        assertEquals(1L, ((Number) page.get(0).get("id")).longValue());
     }
 
     @Test
@@ -818,6 +886,30 @@ class QueryIteratorTest {
                             .build());
         }
         return builder.build();
+    }
+
+    // a page carrying the synthetic calc_distance column (Float32 "distance") next to "id"
+    private static QueryResults calcDistanceQueryResults(List<Long> ids, List<Float> distances, long sessionTs) {
+        return QueryResults.newBuilder()
+                .setStatus(successStatus())
+                .setSessionTs(sessionTs)
+                .addOutputFields("id")
+                .addOutputFields("distance")
+                .addFieldsData(FieldData.newBuilder()
+                        .setFieldName("id")
+                        .setType(DataType.Int64)
+                        .setScalars(ScalarField.newBuilder()
+                                .setLongData(LongArray.newBuilder().addAllData(ids).build())
+                                .build())
+                        .build())
+                .addFieldsData(FieldData.newBuilder()
+                        .setFieldName("distance")
+                        .setType(DataType.Float)
+                        .setScalars(ScalarField.newBuilder()
+                                .setFloatData(FloatArray.newBuilder().addAllData(distances).build())
+                                .build())
+                        .build())
+                .build();
     }
 
     private static RpcStubWrapper testStubWrapper(
