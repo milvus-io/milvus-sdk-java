@@ -391,7 +391,7 @@ public class QueryIterator {
         if (phase == QueryPhase.NEXT) {
             outputFields = queryIteratorReq.getOutputFields();
         }
-        QueryReq queryReq = QueryReq.builder()
+        QueryReq.QueryReqBuilder queryReqBuilder = QueryReq.builder()
                 .databaseName(queryIteratorReq.getDatabaseName())
                 .collectionName(queryIteratorReq.getCollectionName())
                 .partitionNames(queryIteratorReq.getPartitionNames())
@@ -404,8 +404,15 @@ public class QueryIterator {
                 .timezone(queryIteratorReq.getTimezone())
                 .filterTemplateValues(queryIteratorReq.getFilterTemplateValues())
                 .rlsPrincipal(queryIteratorReq.getRlsPrincipal())
-                .skipRls(queryIteratorReq.getSkipRls())
-                .build();
+                .skipRls(queryIteratorReq.getSkipRls());
+        // Extra query params (e.g. calc_distance) are only needed on the page-returning NEXT
+        // queries: the SETUP_TS probe and the SEEK chunks only consume the pk cursor and the
+        // session ts, so a param that computes server-side work per row (e.g. calc_distance)
+        // would be wasted on every skipped seek row.
+        if (phase == QueryPhase.NEXT) {
+            queryReqBuilder.queryParams(queryIteratorReq.getQueryParams());
+        }
+        QueryReq queryReq = queryReqBuilder.build();
 
         QueryRequest queryRequest = vectorUtils.ConvertToGrpcQueryRequest(queryReq);
         QueryRequest.Builder builder = queryRequest.toBuilder();
