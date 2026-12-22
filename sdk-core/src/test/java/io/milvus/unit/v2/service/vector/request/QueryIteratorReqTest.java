@@ -47,6 +47,8 @@ class QueryIteratorReqTest {
                 .build();
         Map<String, Object> templateValues = new HashMap<>();
         templateValues.put("age", 3);
+        Map<String, Object> queryParams = new HashMap<>();
+        queryParams.put("calc_distance", "{\"metric_type\":\"L2\",\"field\":\"vector\",\"vector\":[0.1,0.2],\"output_name\":\"distance\"}");
         QueryIteratorReq req = QueryIteratorReq.builder()
                 .databaseName("db")
                 .collectionName("col")
@@ -61,6 +63,7 @@ class QueryIteratorReqTest {
                 .timezone("UTC")
                 .batchSize(500)
                 .reduceStopForBest(false)
+                .queryParams(queryParams)
                 .filterTemplateValues(templateValues)
                 .cursor(cursor)
                 .build();
@@ -78,6 +81,7 @@ class QueryIteratorReqTest {
         assertEquals("UTC", req.getTimezone());
         assertEquals(500, req.getBatchSize());
         assertEquals(false, req.isReduceStopForBest());
+        assertEquals(queryParams, req.getQueryParams());
         assertEquals(templateValues, req.getFilterTemplateValues());
         assertEquals(cursor, req.getCursor());
     }
@@ -99,6 +103,7 @@ class QueryIteratorReqTest {
         assertEquals("", req.getTimezone());
         assertEquals(1000, req.getBatchSize());
         assertEquals(true, req.isReduceStopForBest());
+        assertTrue(req.getQueryParams().isEmpty());
         assertTrue(req.getFilterTemplateValues().isEmpty());
         assertNull(req.getCursor());
     }
@@ -119,6 +124,9 @@ class QueryIteratorReqTest {
         req.setIgnoreGrowing(true);
         req.setBatchSize(50);
         req.setReduceStopForBest(false);
+        Map<String, Object> params = new HashMap<>();
+        params.put("calc_distance", "{\"metric_type\":\"IP\",\"field\":\"vec\"}");
+        req.setQueryParams(params);
         req.setCursor(QueryIteratorCursor.builder().sessionTs(1L).build());
 
         assertEquals("db2", req.getDatabaseName());
@@ -133,6 +141,7 @@ class QueryIteratorReqTest {
         assertTrue(req.isIgnoreGrowing());
         assertEquals(50, req.getBatchSize());
         assertEquals(false, req.isReduceStopForBest());
+        assertEquals(params, req.getQueryParams());
         assertNotNull(req.getCursor());
         assertEquals(1L, req.getCursor().getSessionTs());
     }

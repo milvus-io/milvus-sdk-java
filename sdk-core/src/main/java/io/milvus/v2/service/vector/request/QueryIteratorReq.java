@@ -35,6 +35,18 @@ public class QueryIteratorReq {
     private String rlsPrincipal;
     private Boolean skipRls;
 
+    // Extra parameters for query, e.g. timezone, calc_distance, etc.
+    // Make sure the value can be converted to String by String.valueOf().
+    // For example: {"calc_distance": "{\"metric_type\":\"L2\",\"field\":\"embedding\",...}"}
+    // Note: these params are only applied to the page-returning NEXT queries of the iterator;
+    // the internal SETUP_TS probe and the SEEK chunks never carry them (a param like
+    // calc_distance that computes server-side work per row must not run on skipped seek rows).
+    // Because of that, only output-side / per-row params (e.g. calc_distance) are safe here:
+    // a param that changes which rows match or their ordering would apply on the NEXT pages yet
+    // be absent on the SEEK chunks, so the pk cursor built during SEEK could diverge from the
+    // rows the NEXT pages actually return.
+    private Map<String, Object> queryParams = new HashMap<>();
+
     // Expression template, to improve expression parsing performance in complicated list
     // Assume user has a filter = "pk > 3 and city in ["beijing", "shanghai", ......]
     // The long list of city will increase the time cost to parse this expression.
@@ -64,6 +76,7 @@ public class QueryIteratorReq {
         this.timezone = builder.timezone;
         this.batchSize = builder.batchSize;
         this.reduceStopForBest = builder.reduceStopForBest;
+        this.queryParams = builder.queryParams;
         this.filterTemplateValues = builder.filterTemplateValues;
         this.cursor = builder.cursor;
         this.rlsPrincipal = builder.rlsPrincipal;
@@ -355,6 +368,26 @@ public class QueryIteratorReq {
     }
 
     /**
+     * Returns the extra query parameters.
+     *
+     * @return the query parameters
+     */
+
+    public Map<String, Object> getQueryParams() {
+        return queryParams;
+    }
+
+    /**
+     * Sets the extra query parameters.
+     *
+     * @param queryParams the query parameters
+     */
+
+    public void setQueryParams(Map<String, Object> queryParams) {
+        this.queryParams = queryParams;
+    }
+
+    /**
      * Returns the expression template values used to improve expression parsing performance.
      *
      * @return the filter template values
@@ -447,6 +480,7 @@ public class QueryIteratorReq {
                 ", timezone='" + timezone + '\'' +
                 ", batchSize=" + batchSize +
                 ", reduceStopForBest=" + reduceStopForBest +
+                ", queryParams=" + queryParams +
                 ", cursor=" + cursor +
                 ", rlsPrincipal='" + rlsPrincipal + '\'' +
                 ", skipRls=" + skipRls +
@@ -472,6 +506,7 @@ public class QueryIteratorReq {
         private String timezone = "";
         private long batchSize = 1000L;
         private boolean reduceStopForBest = true;
+        private Map<String, Object> queryParams = new HashMap<>();
         private Map<String, Object> filterTemplateValues = new HashMap<>();
         private QueryIteratorCursor cursor;
         private String rlsPrincipal;
@@ -642,6 +677,18 @@ public class QueryIteratorReq {
 
         public QueryIteratorReqBuilder reduceStopForBest(boolean reduceStopForBest) {
             this.reduceStopForBest = reduceStopForBest;
+            return this;
+        }
+
+        /**
+         * Sets the extra query parameters.
+         *
+         * @param queryParams the query parameters
+         * @return this builder
+         */
+
+        public QueryIteratorReqBuilder queryParams(Map<String, Object> queryParams) {
+            this.queryParams = queryParams;
             return this;
         }
 
