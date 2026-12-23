@@ -19,9 +19,10 @@ pull_request_rules:
       - label=backport-3.0
       - label=ci-passed
       # even once ci-passed is present, never auto-merge while any CI check on the PR is
-      # pending or failing. ci-passed only tracks the two maven jobs; the deploy/build check
-      # (java_sdk_ci_test.yaml) runs on every pull_request with no paths-ignore, so it has to
-      # be guarded here explicitly too.
+      # pending or failing. ci-passed tracks the two maven jobs and the deploy/build check, but
+      # the label is updated asynchronously; these check-state guards are defense-in-depth so the
+      # rule does not match in the same evaluation where a CI check is pending or failing, before
+      # the "Remove ci-passed" rule can drop the label.
       - -check-pending=Build and test on ubuntu
       - -check-failure=Build and test on ubuntu
       - -check-pending=Build and test on windows
@@ -72,6 +73,7 @@ pull_request_rules:
       - 'files~=^(?!(doc/|benchmark/|examples/|.*\.md$|(.*/)?OWNERS$|LICENSE$))'
       - check-success=Build and test on ubuntu
       - check-success=Build and test on windows
+      - check-success=Deploy milvus server,build and test
     actions:
       label:
         add:
@@ -102,9 +104,32 @@ pull_request_rules:
           # triggers a re-run, instead of lingering until a check actually fails.
           - "check-pending=Build and test on ubuntu"
           - "check-pending=Build and test on windows"
+          - "check-pending=Deploy milvus server,build and test"
           - "check-failure=Build and test on ubuntu"
           - "check-failure=Build and test on windows"
+          - "check-failure=Deploy milvus server,build and test"
     actions:
       label:
         remove:
           - ci-passed
+
+  # With all review labels present, Mergify queues the PR to its merge queue and performs the
+  # merge itself, so PRs no longer depend on the sre-ci-robot manual merge. The cherry-pick rule
+  # above stays first so it wins whenever both match; cherry-pick PRs never carry the lgtm label.
+  # ci-passed now tracks all three CI checks, including the deploy/build check
+  # (java_sdk_ci_test.yaml), via the add/remove rules above.
+  - name: Auto-queue when all review labels present
+    conditions:
+      - or:
+          - base=master
+          - base=3.0
+          - base~=2\.\d
+      - and:
+          - label=approved
+          - label=dco-passed
+          - label=ci-passed
+          - label=lgtm
+      # escape hatch: a maintainer can halt a specific auto-queued PR with the do-not-merge label
+      - -label=do-not-merge
+    actions:
+      queue:

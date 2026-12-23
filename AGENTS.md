@@ -167,8 +167,8 @@ mvn -pl sdk-core -Psystem test       # unit + integration + system (Docker)
   `-Djacoco.destFile` / `-Djacoco.reportDir`, and codecov uploads the ut/it/st reports.
 - The JaCoCo report excludes proto-generated packages (`io/milvus/grpc/**`, `milvus/proto/**`) so codecov
   reflects SDK code only.
-- `.github/mergify.yml` labels `ci-passed` when both `Build and test on ubuntu` and
-  `Build and test on windows` succeed; the PR must pass DCO.
+- `.github/mergify.yml` labels `ci-passed` when `Build and test on ubuntu`, `Build and test on windows`
+  and `Deploy milvus server,build and test` succeed; the PR must pass DCO.
 - `.github/workflows/publish-release.yaml` is the tag-driven release flow (Temurin 8, signs and publishes to
   Maven Central, then publishes `sdk-spring-boot-starter` in a separate Temurin 17 step, then creates the GitHub
   release).
