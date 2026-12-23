@@ -1,11 +1,11 @@
 # Milvus Code Review Guide
 
-All PRs are checked in automatically by the sre-robot, with the following condition:
+All PRs are merged automatically by Mergify once the following conditions are met:
 
-1. DCO check passed
-2. All test passed and code coverage check passed, with a "ci-passed" label
-4. Reviewer passed, with "lgtm" label
-5. Approver passed, with "approved" label
+1. DCO check passed, with a "dco-passed" label
+2. All tests passed and code coverage check passed, with a "ci-passed" label
+3. Reviewer passed, with an "lgtm" label
+4. Approver passed, with an "approved" label
 
 Generally speaking, reviewer is volunteered and can be anyone in the community who is familiar with the packages the PR modifies. Reviewers are responsible for the logic correctness, error handling, unit test coverage and code readability. While Approver focus on overall design, code readability, and ensuring the PR follows code of conduct(Such as meaningful title and commit message, marked with correct labels, meaningful comments). Currently, all Approvers are listed under OWNERS_ALIASES file.
 
