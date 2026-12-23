@@ -31,6 +31,7 @@ pull_request_rules:
         - base=master
         - base~=2\.\d
       - "status-success=Build and test"
+      - "status-success=Deploy milvus server,build and test"
     actions:
       label:
         add:
@@ -41,8 +42,31 @@ pull_request_rules:
       - or:
         - base=master
         - base~=2\.\d
-      - "check-failure=Build and test"
+      - or:
+          - "check-failure=Build and test"
+          - "check-pending=Build and test"
+          - "check-failure=Deploy milvus server,build and test"
+          - "check-pending=Deploy milvus server,build and test"
     actions:
       label:
         remove:
           - ci-passed
+
+  # With all review labels present, Mergify queues the PR to its merge queue and performs the
+  # merge itself, so PRs no longer depend on the sre-ci-robot manual merge.
+  # ci-passed tracks all CI checks, including the deploy/build check (java_sdk_ci_test.yaml),
+  # via the add/remove rules above.
+  - name: Auto-queue when all review labels present
+    conditions:
+      - or:
+          - base=master
+          - base~=2\.\d
+      - and:
+          - label=approved
+          - label=dco-passed
+          - label=ci-passed
+          - label=lgtm
+      # escape hatch: a maintainer can halt a specific auto-queued PR with the do-not-merge label
+      - -label=do-not-merge
+    actions:
+      queue:
