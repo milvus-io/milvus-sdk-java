@@ -242,7 +242,7 @@ public class VectorUtils {
         if (placeType == PlaceholderType.VarChar) {
             List<ByteString> byteStrings = new ArrayList<>();
             for (Object obj : data) {
-                byteStrings.add(ByteString.copyFrom(((String) obj).getBytes()));
+                byteStrings.add(ByteString.copyFromUtf8((String) obj));
             }
             PlaceholderValue.Builder pldBuilder = PlaceholderValue.newBuilder()
                     .setTag(Constant.VECTOR_TAG)

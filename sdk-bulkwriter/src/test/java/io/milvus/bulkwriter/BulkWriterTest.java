@@ -41,7 +41,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.ByteBuffer;
@@ -609,6 +608,45 @@ public class BulkWriterTest {
     }
 
     @Test
+    void testWriteTextFieldsEncodeAsUtf8() {
+        CreateCollectionReq.CollectionSchema schema = CreateCollectionReq.CollectionSchema.builder().build();
+        schema.addField(AddFieldReq.builder()
+                .fieldName("id")
+                .dataType(DataType.Int64)
+                .isPrimaryKey(true)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName("body")
+                .dataType(DataType.VarChar)
+                .maxLength(128)
+                .build());
+        String unicodeText = "中文分词 café 🌍";
+        JsonObject row = new JsonObject();
+        row.addProperty("id", 1L);
+        row.addProperty("body", unicodeText);
+
+        for (BulkFileType fileType : Arrays.asList(BulkFileType.JSON, BulkFileType.CSV)) {
+            LocalBulkWriterParam param = LocalBulkWriterParam.newBuilder()
+                    .withCollectionSchema(schema)
+                    .withLocalPath("/tmp/bulk_writer_utf8")
+                    .withFileType(fileType)
+                    .build();
+            try (LocalBulkWriter writer = new LocalBulkWriter(param)) {
+                writer.appendRow(row);
+                writer.commit(false);
+                List<List<String>> batchFiles = writer.getBatchFiles();
+                Assertions.assertFalse(batchFiles.isEmpty());
+                String filePath = batchFiles.get(0).get(0);
+                byte[] fileBytes = java.nio.file.Files.readAllBytes(Paths.get(filePath));
+                Assertions.assertTrue(new String(fileBytes, StandardCharsets.UTF_8).contains(unicodeText),
+                        "Exported " + fileType + " file must be UTF-8 encoded");
+            } catch (Exception e) {
+                Assertions.fail(e.getMessage());
+            }
+        }
+    }
+
+    @Test
     void testWriteTextFieldsWithV1Schema() {
         CollectionSchemaParam schema = CollectionSchemaParam.newBuilder()
                 .withFieldTypes(Arrays.asList(
@@ -893,7 +931,7 @@ public class BulkWriterTest {
             Assertions.assertEquals(1, filePaths.size());
             Assertions.assertEquals(1, filePaths.get(0).size());
 
-            try (BufferedReader br = new BufferedReader(new FileReader(filePaths.get(0).get(0)))) {
+            try (BufferedReader br = Files.newBufferedReader(Paths.get(filePaths.get(0).get(0)), StandardCharsets.UTF_8)) {
                 String line;
                 List<String> header = new ArrayList<>();
                 int num_line = 0;
