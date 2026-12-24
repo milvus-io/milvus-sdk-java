@@ -31,6 +31,15 @@ public class Constant {
     public static final String VECTOR_DIM = "dim";
     public static final String VARCHAR_MAX_LENGTH = "max_length";
     public static final String ARRAY_MAX_CAPACITY = "max_capacity";
+    public static final String ENABLE_ANALYZER = "enable_analyzer";
+    public static final String ENABLE_MATCH = "enable_match";
+    public static final String ANALYZER_PARAMS = "analyzer_params";
+    public static final String MULTI_ANALYZER_PARAMS = "multi_analyzer_params";
+
+    // CreateCollectionReq.FieldSchema defaults maxLength to 65535; on struct sub-fields the
+    // default is treated as "not explicitly set" so a max_length passed only via typeParams
+    // is preserved instead of being masked by the default.
+    public static final int DEFAULT_VARCHAR_MAX_LENGTH = 65535;
     public static final String TOP_K = "topk";
     public static final String IGNORE_GROWING = "ignore_growing";
     public static final String TIMEZONE = "timezone";
