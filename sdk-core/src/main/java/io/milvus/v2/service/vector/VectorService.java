@@ -1144,7 +1144,7 @@ public class VectorService extends BaseService {
         RunAnalyzerRequest.Builder builder = RunAnalyzerRequest.newBuilder();
         List<ByteString> byteStrings = new ArrayList<>();
         for (String text : request.getTexts()) {
-            byteStrings.add(ByteString.copyFrom(text.getBytes()));
+            byteStrings.add(ByteString.copyFromUtf8(text));
         }
 
         List<String> analyzerNames = request.getAnalyzerNames();
