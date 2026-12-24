@@ -202,14 +202,12 @@ public class SchemaUtils {
 
         // assemble typeParams for FieldSchema
         Map<String, String> typeParams = fieldSchema.getTypeParams() == null ? new HashMap<>() : fieldSchema.getTypeParams();
-        if (fieldSchema.getDimension() != null) {
-            typeParams.put("dim", String.valueOf(fieldSchema.getDimension()));
-        }
+        putTypeParam(typeParams, VECTOR_DIM, resolveDim(fieldSchema, typeParams));
 //        if (Objects.equals(fieldSchema.getName(), partitionKeyField)) {
 //            schema = schema.toBuilder().setIsPartitionKey(Boolean.TRUE).build();
 //        }
-        if (fieldSchema.getDataType() == io.milvus.v2.common.DataType.VarChar && fieldSchema.getMaxLength() != null) {
-            typeParams.put("max_length", String.valueOf(fieldSchema.getMaxLength()));
+        if (fieldSchema.getDataType() == io.milvus.v2.common.DataType.VarChar) {
+            putMaxLengthParam(typeParams, fieldSchema);
         }
         if (fieldSchema.getDataType() == io.milvus.v2.common.DataType.Array) {
             builder.setElementType(DataType.valueOf(fieldSchema.getElementType().name())).build();
@@ -217,31 +215,158 @@ public class SchemaUtils {
                 typeParams.put("max_capacity", String.valueOf(fieldSchema.getMaxCapacity()));
             }
 
-            if (fieldSchema.getElementType() == io.milvus.v2.common.DataType.VarChar && fieldSchema.getMaxLength() != null) {
-                typeParams.put("max_length", String.valueOf(fieldSchema.getMaxLength()));
+            if (fieldSchema.getElementType() == io.milvus.v2.common.DataType.VarChar) {
+                putMaxLengthParam(typeParams, fieldSchema);
             }
         }
 
-        if (fieldSchema.getEnableAnalyzer() != null) {
-            typeParams.put("enable_analyzer", String.valueOf(fieldSchema.getEnableAnalyzer()));
-        }
-        if (fieldSchema.getEnableMatch() != null) {
-            typeParams.put("enable_match", String.valueOf(fieldSchema.getEnableMatch()));
-        }
-        if (fieldSchema.getAnalyzerParams() != null) {
-            String params = JsonUtils.toJson(fieldSchema.getAnalyzerParams());
-            typeParams.put("analyzer_params", params);
-        }
-        if (fieldSchema.getMultiAnalyzerParams() != null) {
-            String params = JsonUtils.toJson(fieldSchema.getMultiAnalyzerParams());
-            typeParams.put("multi_analyzer_params", params);
-        }
+        putTypeParam(typeParams, ENABLE_ANALYZER, resolveBooleanTypeParam(fieldSchema.getEnableAnalyzer(), typeParams, ENABLE_ANALYZER));
+        putTypeParam(typeParams, ENABLE_MATCH, resolveBooleanTypeParam(fieldSchema.getEnableMatch(), typeParams, ENABLE_MATCH));
+        putTypeParam(typeParams, ANALYZER_PARAMS, resolveJsonTypeParam(fieldSchema.getAnalyzerParams(), typeParams, ANALYZER_PARAMS));
+        putTypeParam(typeParams, MULTI_ANALYZER_PARAMS, resolveJsonTypeParam(fieldSchema.getMultiAnalyzerParams(), typeParams, MULTI_ANALYZER_PARAMS));
 
         List<KeyValuePair> typeParamsList = AssembleKvPair(typeParams);
         if (CollectionUtils.isNotEmpty(typeParamsList)) {
             typeParamsList.forEach(builder::addTypeParams);
         }
         return builder.build();
+    }
+
+    /**
+     * Resolves the {@code max_length} for a VarChar field or VarChar-typed element, shared by
+     * the top-level {@code convertToGrpcFieldSchema} and the struct sub-field
+     * {@code buildGrpcStructSubFieldSchema} paths so the two cannot drift (the #2188 regression
+     * was itself caused by a hand-written parallel conversion diverging from the shared path).
+     *
+     * <p>The {@code CreateCollectionReq.FieldSchema} builder defaults {@code maxLength} to
+     * 65535; the default is treated as "not explicitly set" so a {@code max_length} carried in
+     * the field's {@code typeParams} is preserved. The explicit {@code maxLength} property wins
+     * when it differs from the default. Note the resulting precedence edge case: an explicitly
+     * set {@code maxLength(65535)} is indistinguishable from the default and is therefore
+     * overridden by a conflicting {@code typeParams} {@code max_length}.
+     *
+     * @param fieldSchema the field schema
+     * @param typeParams the field's type params map, may be {@code null}
+     * @return the resolved {@code max_length}, or {@code null} when neither source is set
+     */
+    private static String resolveMaxLength(CreateCollectionReq.FieldSchema fieldSchema,
+                                           Map<String, String> typeParams) {
+        if (fieldSchema.getMaxLength() != null && fieldSchema.getMaxLength() != DEFAULT_VARCHAR_MAX_LENGTH) {
+            return String.valueOf(fieldSchema.getMaxLength());
+        }
+        String maxLength = typeParams != null ? typeParams.get(VARCHAR_MAX_LENGTH) : null;
+        if (maxLength == null && fieldSchema.getMaxLength() != null) {
+            maxLength = String.valueOf(fieldSchema.getMaxLength());
+        }
+        return maxLength;
+    }
+
+    /**
+     * Resolves the vector {@code dim} for a vector field, preferring the explicit
+     * {@code dimension} property and falling back to a {@code dim} carried in the field's
+     * {@code typeParams}. Shared by {@code convertToGrpcFieldSchema} and
+     * {@code buildGrpcStructSubFieldSchema} so the two cannot drift.
+     *
+     * @param fieldSchema the field schema
+     * @param typeParams the field's type params map, may be {@code null}
+     * @return the resolved {@code dim}, or {@code null} when neither source is set
+     */
+    private static String resolveDim(CreateCollectionReq.FieldSchema fieldSchema,
+                                     Map<String, String> typeParams) {
+        if (fieldSchema.getDimension() != null) {
+            return String.valueOf(fieldSchema.getDimension());
+        }
+        return typeParams != null ? typeParams.get(VECTOR_DIM) : null;
+    }
+
+    /**
+     * Resolves a boolean type param (e.g. {@code enable_analyzer}) that can be set either via
+     * its dedicated Boolean property or via the field's {@code typeParams}, preferring the
+     * explicit property. Shared by both conversion paths.
+     *
+     * @param propertyValue the dedicated property value, may be {@code null}
+     * @param typeParams the field's type params map, may be {@code null}
+     * @param key the typeParams key
+     * @return the resolved string value, or {@code null} when neither source is set
+     */
+    private static String resolveBooleanTypeParam(Boolean propertyValue,
+                                                  Map<String, String> typeParams,
+                                                  String key) {
+        if (propertyValue != null) {
+            return String.valueOf(propertyValue);
+        }
+        return typeParams != null ? typeParams.get(key) : null;
+    }
+
+    /**
+     * Resolves a JSON-encoded type param (e.g. {@code analyzer_params}) that can be set either
+     * via its dedicated Map property or via the field's {@code typeParams}, preferring the
+     * explicit property. Shared by both conversion paths.
+     *
+     * @param propertyValue the dedicated property value, may be {@code null}
+     * @param typeParams the field's type params map, may be {@code null}
+     * @param key the typeParams key
+     * @return the resolved JSON string, or {@code null} when neither source is set
+     */
+    private static String resolveJsonTypeParam(Map<String, Object> propertyValue,
+                                               Map<String, String> typeParams,
+                                               String key) {
+        if (propertyValue != null) {
+            return JsonUtils.toJson(propertyValue);
+        }
+        return typeParams != null ? typeParams.get(key) : null;
+    }
+
+    /**
+     * Puts a resolved type param into a gRPC builder if the value is not {@code null}.
+     *
+     * @param builder the gRPC field schema builder
+     * @param key the typeParams key
+     * @param value the resolved value, may be {@code null}
+     */
+    private static void putTypeParam(FieldSchema.Builder builder, String key, String value) {
+        if (value != null) {
+            builder.addTypeParams(KeyValuePair.newBuilder().setKey(key).setValue(value).build());
+        }
+    }
+
+    /**
+     * Puts a resolved type param into a gRPC type schema builder if the value is not
+     * {@code null}.
+     *
+     * @param builder the gRPC type schema builder
+     * @param key the typeParams key
+     * @param value the resolved value, may be {@code null}
+     */
+    private static void putTypeParam(TypeSchema.Builder builder, String key, String value) {
+        if (value != null) {
+            builder.addTypeParams(KeyValuePair.newBuilder().setKey(key).setValue(value).build());
+        }
+    }
+
+    /**
+     * Puts a resolved type param into a {@code Map} if the value is not {@code null}.
+     *
+     * @param typeParams the type params map being assembled
+     * @param key the typeParams key
+     * @param value the resolved value, may be {@code null}
+     */
+    private static void putTypeParam(Map<String, String> typeParams, String key, String value) {
+        if (value != null) {
+            typeParams.put(key, value);
+        }
+    }
+
+    /**
+     * Puts a {@code max_length} type param for a VarChar field. See {@link #resolveMaxLength}
+     * for the precedence rules.
+     *
+     * @param typeParams the type params map being assembled
+     * @param fieldSchema the field schema
+     */
+    private static void putMaxLengthParam(Map<String, String> typeParams,
+                                          CreateCollectionReq.FieldSchema fieldSchema) {
+        putTypeParam(typeParams, VARCHAR_MAX_LENGTH, resolveMaxLength(fieldSchema, typeParams));
     }
 
     /**
@@ -344,26 +469,47 @@ public class SchemaUtils {
                 .setAutoID(false)
                 .setExternalField(field.getExternalField());
 
-        // element-level params (dim / max_length) come from the scalar or vector sub-field
-        if (field.getDimension() != null) {
-            builder.addTypeParams(KeyValuePair.newBuilder()
-                    .setKey(VECTOR_DIM)
-                    .setValue(String.valueOf(field.getDimension()))
-                    .build());
-        }
-        if (sdkType == io.milvus.v2.common.DataType.VarChar && field.getMaxLength() != null) {
-            builder.addTypeParams(KeyValuePair.newBuilder()
-                    .setKey(VARCHAR_MAX_LENGTH)
-                    .setValue(String.valueOf(field.getMaxLength()))
-                    .build());
+        // element-level params (dim / max_length) come from the scalar or vector sub-field;
+        // prefer the explicit dimension/maxLength properties, and fall back to the values
+        // carried in the sub-field's typeParams map so that callers passing parameters only
+        // through typeParams (e.g. Cloud) keep working (compatibility regression in #2188)
+        putTypeParam(builder, VECTOR_DIM, resolveDim(field, field.getTypeParams()));
+        if (sdkType == io.milvus.v2.common.DataType.VarChar) {
+            // shared with the top-level path: explicit maxLength wins unless it is the 65535
+            // builder default, in which case a max_length carried in typeParams is preserved
+            putTypeParam(builder, VARCHAR_MAX_LENGTH, resolveMaxLength(field, field.getTypeParams()));
         }
 
-        // preserve any typeParams configured directly on the sub-field (e.g. dim via
-        // typeParams); skip keys already emitted above and the outer capacity
+        // analyzer/match params come from the dedicated properties (pre-#2188 parity),
+        // falling back to the values carried in the sub-field's typeParams map
+        putTypeParam(builder, ENABLE_ANALYZER, resolveBooleanTypeParam(field.getEnableAnalyzer(), field.getTypeParams(), ENABLE_ANALYZER));
+        putTypeParam(builder, ENABLE_MATCH, resolveBooleanTypeParam(field.getEnableMatch(), field.getTypeParams(), ENABLE_MATCH));
+        putTypeParam(builder, ANALYZER_PARAMS, resolveJsonTypeParam(field.getAnalyzerParams(), field.getTypeParams(), ANALYZER_PARAMS));
+        putTypeParam(builder, MULTI_ANALYZER_PARAMS, resolveJsonTypeParam(field.getMultiAnalyzerParams(), field.getTypeParams(), MULTI_ANALYZER_PARAMS));
+
+        // scalar sub-field default value (pre-#2188 parity); the server rejects default_value on
+        // struct array sub-fields, so a present defaultValue that cannot be encoded throws, same
+        // as the top-level convertToGrpcFieldSchema path
+        if (!ParamUtils.isVectorDataType(grpcElementType)) {
+            ValueField value = ParamUtils.objectToValueField(field.getDefaultValue(), grpcElementType);
+            if (value != null) {
+                builder.setDefaultValue(value);
+            } else if (field.getDefaultValue() != null) {
+                String msg = String.format("Illegal default value for %s type field. Please use Short for Int8/Int16 fields, " +
+                        "Short/Integer for Int32 fields, Short/Integer/Long for Int64 fields, Boolean for Bool fields, " +
+                        "String for Varchar fields, JsonObject for JSON fields.", grpcElementType.name());
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS, msg);
+            }
+        }
+
+        // preserve any typeParams configured directly on the sub-field (e.g. custom params);
+        // skip keys already emitted above and the outer capacity
         if (field.getTypeParams() != null) {
             for (Map.Entry<String, String> entry : field.getTypeParams().entrySet()) {
                 String key = entry.getKey();
-                if (VECTOR_DIM.equals(key) || VARCHAR_MAX_LENGTH.equals(key) || ARRAY_MAX_CAPACITY.equals(key)) {
+                if (VECTOR_DIM.equals(key) || VARCHAR_MAX_LENGTH.equals(key) || ARRAY_MAX_CAPACITY.equals(key)
+                        || ENABLE_ANALYZER.equals(key) || ENABLE_MATCH.equals(key)
+                        || ANALYZER_PARAMS.equals(key) || MULTI_ANALYZER_PARAMS.equals(key)) {
                     continue;
                 }
                 builder.addTypeParams(KeyValuePair.newBuilder()
@@ -388,11 +534,12 @@ public class SchemaUtils {
             TypeSchema.Builder leaf = TypeSchema.newBuilder()
                     .setLeafType(DataType.valueOf(field.getElementType().name()))
                     .setNullable(Boolean.TRUE.equals(field.getElementNullable()));
-            if (field.getElementType() == io.milvus.v2.common.DataType.VarChar && field.getMaxLength() != null) {
-                leaf.addTypeParams(KeyValuePair.newBuilder()
-                        .setKey(VARCHAR_MAX_LENGTH)
-                        .setValue(String.valueOf(field.getMaxLength()))
-                        .build());
+            // the leaf VarChar max_length uses the shared resolver so a nested Array<VarChar>
+            // sub-field configured via typeParams keeps its max_length (same fallback as the
+            // scalar VarChar branch)
+            String leafMaxLength = resolveMaxLength(field, field.getTypeParams());
+            if (field.getElementType() == io.milvus.v2.common.DataType.VarChar && leafMaxLength != null) {
+                putTypeParam(leaf, VARCHAR_MAX_LENGTH, leafMaxLength);
             }
             TypeSchema.Builder inner = TypeSchema.newBuilder()
                     .setNullable(elementNullable)
