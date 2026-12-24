@@ -857,6 +857,249 @@ public class SchemaUtilsTest {
         Assertions.assertEquals("128", getParam(rpc.getTypeParamsList(), "dim"));
     }
 
+    @Test
+    void testConvertToGrpcFieldSchemaFromTypeParamsOnly() {
+        // non-struct VarChar field configured only through the typeParams map must keep its
+        // max_length instead of being masked by the 65535 builder default (same class of bug
+        // as the struct sub-field regression in #2188)
+        Map<String, String> params = new HashMap<>();
+        params.put("max_length", "16");
+        CreateCollectionReq.FieldSchema title = CreateCollectionReq.FieldSchema.builder()
+                .name("title")
+                .dataType(io.milvus.v2.common.DataType.VarChar)
+                .typeParams(params)
+                .build();
+
+        FieldSchema rpc = SchemaUtils.convertToGrpcFieldSchema(title);
+        Assertions.assertEquals(DataType.VarChar, rpc.getDataType());
+        Assertions.assertEquals("16", getParam(rpc.getTypeParamsList(), "max_length"));
+    }
+
+    @Test
+    void testConvertToGrpcFieldSchemaPropertyWinsOverTypeParams() {
+        // when both the dedicated property and a conflicting typeParams value are set, the
+        // explicit property must win (the documented precedence for the shared resolvers)
+        Map<String, String> vecParams = new HashMap<>();
+        vecParams.put("dim", "256");
+        CreateCollectionReq.FieldSchema vec = CreateCollectionReq.FieldSchema.builder()
+                .name("vec")
+                .dataType(io.milvus.v2.common.DataType.FloatVector)
+                .dimension(128)
+                .typeParams(vecParams)
+                .build();
+        FieldSchema vecRpc = SchemaUtils.convertToGrpcFieldSchema(vec);
+        Assertions.assertEquals("128", getParam(vecRpc.getTypeParamsList(), "dim"));
+
+        Map<String, String> titleParams = new HashMap<>();
+        titleParams.put("max_length", "32");
+        CreateCollectionReq.FieldSchema title = CreateCollectionReq.FieldSchema.builder()
+                .name("title")
+                .dataType(io.milvus.v2.common.DataType.VarChar)
+                .maxLength(16)
+                .typeParams(titleParams)
+                .build();
+        FieldSchema titleRpc = SchemaUtils.convertToGrpcFieldSchema(title);
+        Assertions.assertEquals("16", getParam(titleRpc.getTypeParamsList(), "max_length"));
+    }
+
+    @Test
+    void testBuildGrpcStructSubFieldSchemaPropertyWinsOverTypeParams() {
+        // same precedence on the struct sub-field path: explicit dimension/maxLength wins
+        Map<String, String> embParams = new HashMap<>();
+        embParams.put("dim", "256");
+        CreateCollectionReq.FieldSchema emb = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[emb]")
+                .dataType(io.milvus.v2.common.DataType.FloatVector)
+                .dimension(128)
+                .typeParams(embParams)
+                .build();
+        FieldSchema embRpc = SchemaUtils.buildGrpcStructSubFieldSchema(emb, false, null);
+        Assertions.assertEquals("128", getParam(embRpc.getTypeParamsList(), "dim"));
+
+        Map<String, String> langParams = new HashMap<>();
+        langParams.put("max_length", "32");
+        CreateCollectionReq.FieldSchema lang = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[lang]")
+                .dataType(io.milvus.v2.common.DataType.VarChar)
+                .maxLength(16)
+                .typeParams(langParams)
+                .build();
+        FieldSchema langRpc = SchemaUtils.buildGrpcStructSubFieldSchema(lang, false, null);
+        Assertions.assertEquals("16", getParam(langRpc.getTypeParamsList(), "max_length"));
+    }
+
+    @Test
+    void testBuildGrpcStructSubFieldSchemaFromTypeParamsOnly() {
+        // regression for #2188: a sub-field configured only through the typeParams map
+        // (as Cloud does) must not lose its dim/max_length on conversion
+        Map<String, String> embParams = new HashMap<>();
+        embParams.put("dim", "128");
+        embParams.put("mmap.enabled", "true");
+        CreateCollectionReq.FieldSchema emb = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[emb]")
+                .dataType(io.milvus.v2.common.DataType.FloatVector)
+                .isNullable(Boolean.TRUE)
+                .typeParams(embParams)
+                .build();
+
+        FieldSchema rpc = SchemaUtils.buildGrpcStructSubFieldSchema(emb, false, null);
+        Assertions.assertEquals(DataType.ArrayOfVector, rpc.getDataType());
+        Assertions.assertEquals(DataType.FloatVector, rpc.getElementType());
+        Assertions.assertEquals("128", getParam(rpc.getTypeParamsList(), "dim"));
+        Assertions.assertEquals("true", getParam(rpc.getTypeParamsList(), "mmap.enabled"));
+
+        Map<String, String> langParams = new HashMap<>();
+        langParams.put("max_length", "16");
+        // maxLength is left at its builder default (65535) to prove the typeParams fallback is
+        // reachable for typeParams-only callers, not only for an explicit maxLength(null)
+        CreateCollectionReq.FieldSchema lang = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[lang]")
+                .dataType(io.milvus.v2.common.DataType.VarChar)
+                .typeParams(langParams)
+                .build();
+
+        FieldSchema langRpc = SchemaUtils.buildGrpcStructSubFieldSchema(lang, false, null);
+        Assertions.assertEquals(DataType.Array, langRpc.getDataType());
+        Assertions.assertEquals(DataType.VarChar, langRpc.getElementType());
+        Assertions.assertEquals("16", getParam(langRpc.getTypeParamsList(), "max_length"));
+    }
+
+    @Test
+    void testBuildGrpcStructSubFieldSchemaPreservesAnalyzerAndDefaultValue() {
+        // pre-#2188 convertToGrpcFieldSchema serialized the analyzer/match properties and
+        // the scalar default value of a sub-field; buildGrpcStructSubFieldSchema must keep
+        // that behavior
+        Map<String, Object> analyzerParams = new HashMap<>();
+        analyzerParams.put("tokenizer", "standard");
+        CreateCollectionReq.FieldSchema lang = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[lang]")
+                .dataType(io.milvus.v2.common.DataType.VarChar)
+                .maxLength(16)
+                .enableAnalyzer(Boolean.TRUE)
+                .enableMatch(Boolean.TRUE)
+                .analyzerParams(analyzerParams)
+                .build();
+
+        FieldSchema rpc = SchemaUtils.buildGrpcStructSubFieldSchema(lang, false, null);
+        Assertions.assertEquals(DataType.Array, rpc.getDataType());
+        Assertions.assertEquals(DataType.VarChar, rpc.getElementType());
+        Assertions.assertEquals("true", getParam(rpc.getTypeParamsList(), "enable_analyzer"));
+        Assertions.assertEquals("true", getParam(rpc.getTypeParamsList(), "enable_match"));
+        Assertions.assertEquals("{\"tokenizer\":\"standard\"}", getParam(rpc.getTypeParamsList(), "analyzer_params"));
+
+        CreateCollectionReq.FieldSchema score = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[score]")
+                .dataType(io.milvus.v2.common.DataType.Int64)
+                .defaultValue(7L)
+                .build();
+
+        FieldSchema scoreRpc = SchemaUtils.buildGrpcStructSubFieldSchema(score, false, null);
+        Assertions.assertEquals(DataType.Array, scoreRpc.getDataType());
+        Assertions.assertEquals(DataType.Int64, scoreRpc.getElementType());
+        Assertions.assertTrue(scoreRpc.hasDefaultValue());
+        Assertions.assertEquals(7L, scoreRpc.getDefaultValue().getLongData());
+    }
+
+    @Test
+    void testBuildGrpcStructSubFieldSchemaAnalyzerViaTypeParams() {
+        // analyzer/match params passed only through the typeParams map must survive the
+        // struct sub-field conversion
+        Map<String, String> params = new HashMap<>();
+        params.put("max_length", "32");
+        params.put("enable_analyzer", "true");
+        params.put("enable_match", "false");
+        params.put("analyzer_params", "{\"type\":\"english\"}");
+        params.put("multi_analyzer_params", "{\"by_field\":\"language\"}");
+        CreateCollectionReq.FieldSchema lang = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[lang]")
+                .dataType(io.milvus.v2.common.DataType.VarChar)
+                .typeParams(params)
+                .build();
+
+        FieldSchema rpc = SchemaUtils.buildGrpcStructSubFieldSchema(lang, false, null);
+        Assertions.assertEquals(DataType.Array, rpc.getDataType());
+        Assertions.assertEquals(DataType.VarChar, rpc.getElementType());
+        Assertions.assertEquals("32", getParam(rpc.getTypeParamsList(), "max_length"));
+        Assertions.assertEquals("true", getParam(rpc.getTypeParamsList(), "enable_analyzer"));
+        Assertions.assertEquals("false", getParam(rpc.getTypeParamsList(), "enable_match"));
+        Assertions.assertEquals("{\"type\":\"english\"}", getParam(rpc.getTypeParamsList(), "analyzer_params"));
+        Assertions.assertEquals("{\"by_field\":\"language\"}", getParam(rpc.getTypeParamsList(), "multi_analyzer_params"));
+    }
+
+    @Test
+    void testBuildGrpcStructSubFieldSchemaDefaultMaxLengthEmitted() {
+        // when neither maxLength nor a typeParams max_length is set, the 65535 builder
+        // default is emitted for a VarChar sub-field
+        CreateCollectionReq.FieldSchema lang = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[lang]")
+                .dataType(io.milvus.v2.common.DataType.VarChar)
+                .build();
+
+        FieldSchema rpc = SchemaUtils.buildGrpcStructSubFieldSchema(lang, false, null);
+        Assertions.assertEquals("65535", getParam(rpc.getTypeParamsList(), "max_length"));
+    }
+
+    @Test
+    void testBuildGrpcStructSubFieldSchemaNestedArrayLeafMaxLengthFromTypeParams() {
+        // a nested Array<VarChar> sub-field configured only through typeParams must keep its
+        // leaf max_length instead of being masked by the 65535 builder default
+        Map<String, String> params = new HashMap<>();
+        params.put("max_length", "16");
+        CreateCollectionReq.FieldSchema tags = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[tags]")
+                .dataType(io.milvus.v2.common.DataType.Array)
+                .elementType(io.milvus.v2.common.DataType.VarChar)
+                .maxCapacity(8)
+                .typeParams(params)
+                .build();
+
+        FieldSchema rpc = SchemaUtils.buildGrpcStructSubFieldSchema(tags, true, null);
+        Assertions.assertEquals(DataType.Array, rpc.getDataType());
+        Assertions.assertTrue(rpc.hasTypeSchema());
+        TypeSchema root = rpc.getTypeSchema();
+        Assertions.assertTrue(root.hasArrayElement());
+        TypeSchema inner = root.getArrayElement();
+        Assertions.assertTrue(inner.hasArrayElement());
+        TypeSchema leaf = inner.getArrayElement();
+        Assertions.assertEquals(DataType.VarChar, leaf.getLeafType());
+        Assertions.assertEquals("16", getParam(leaf.getTypeParamsList(), "max_length"));
+    }
+
+    @Test
+    void testBuildGrpcStructSubFieldSchemaIllegalDefaultValue() {
+        // a scalar sub-field carrying a default value that does not match its type must
+        // throw, mirroring convertToGrpcFieldSchema
+        CreateCollectionReq.FieldSchema score = CreateCollectionReq.FieldSchema.builder()
+                .name("clips[score]")
+                .dataType(io.milvus.v2.common.DataType.Int32)
+                .defaultValue("not-an-int")
+                .build();
+
+        MilvusClientException exception = Assertions.assertThrows(MilvusClientException.class,
+                () -> SchemaUtils.buildGrpcStructSubFieldSchema(score, false, null));
+        Assertions.assertEquals(ErrorCode.INVALID_PARAMS, exception.getErrorCode());
+    }
+
+    @Test
+    void testConvertToGrpcFieldSchemaArrayOfVarCharMaxLengthFromTypeParams() {
+        // non-struct Array<VarChar> element max_length passed only via typeParams must be
+        // preserved instead of masked by the 65535 builder default
+        Map<String, String> params = new HashMap<>();
+        params.put("max_length", "16");
+        CreateCollectionReq.FieldSchema tags = CreateCollectionReq.FieldSchema.builder()
+                .name("tags")
+                .dataType(io.milvus.v2.common.DataType.Array)
+                .elementType(io.milvus.v2.common.DataType.VarChar)
+                .maxCapacity(8)
+                .typeParams(params)
+                .build();
+
+        FieldSchema rpc = SchemaUtils.convertToGrpcFieldSchema(tags);
+        Assertions.assertEquals(DataType.Array, rpc.getDataType());
+        Assertions.assertEquals(DataType.VarChar, rpc.getElementType());
+        Assertions.assertEquals("16", getParam(rpc.getTypeParamsList(), "max_length"));
+    }
+
     private static String getParam(List<KeyValuePair> params, String key) {
         for (KeyValuePair kv : params) {
             if (kv.getKey().equals(key)) {
