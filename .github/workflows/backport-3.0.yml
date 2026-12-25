@@ -94,7 +94,10 @@ jobs:
           # Mergify squash-merges into master, so a push must carry exactly one commit.
           # Reject multi-commit pushes loudly instead of backporting only the head commit
           # (github.sha), which would silently drop the earlier commits.
-          COMMIT_COUNT=$(jq 'length' <<< '${{ toJson(github.event.commits) }}')
+          # Read the commit list from the event payload file instead of interpolating the
+          # toJson(...) result into the shell: a commit message containing a single quote
+          # would break out of the shell's quoting and abort this step with a syntax error.
+          COMMIT_COUNT=$(jq '.commits | length' "$GITHUB_EVENT_PATH")
           if [ "$COMMIT_COUNT" -ne 1 ]; then
             echo "::error::push to master carried $COMMIT_COUNT commits (expected 1); squash merges are single-commit, a multi-commit push needs a manual backport"
             exit 1
