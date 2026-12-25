@@ -36,6 +36,13 @@ jobs:
       # Docker tests (available on this runner).
       - name: Build with Maven
         run: mvn -Pcoverage --batch-mode --update-snapshots verify
+      # The UTF-8 string-byte regression tests (VectorUtilsTest, FieldDataWrapperUtf8Test,
+      # BulkWriterTest) must run under a non-UTF-8 default charset: on a UTF-8-default JVM the
+      # pre-fix String.getBytes() / new FileWriter code produces the same bytes, so the
+      # assertions would pass even with the bug present. This step forces US-ASCII to make a
+      # regression fail deterministically.
+      - name: UTF-8 regression tests under US-ASCII (ut)
+        run: mvn -Putf8-regression -pl sdk-core,sdk-bulkwriter --batch-mode test
       - name: Upload coverage
         uses: codecov/codecov-action@v5
         with:
