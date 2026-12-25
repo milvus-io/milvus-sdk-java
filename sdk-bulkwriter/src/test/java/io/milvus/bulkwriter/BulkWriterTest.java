@@ -576,7 +576,7 @@ public class BulkWriterTest {
                 Assertions.assertFalse(batchFiles.isEmpty());
                 String filePath = batchFiles.get(0).get(0);
                 if (fileType == BulkFileType.JSON) {
-                    try (Reader reader = Files.newBufferedReader(Paths.get(filePath))) {
+                    try (Reader reader = Files.newBufferedReader(Paths.get(filePath), StandardCharsets.UTF_8)) {
                         List<JsonObject> rows = new Gson().fromJson(reader,
                                 new TypeToken<List<JsonObject>>() {
                                 }.getType());
@@ -675,7 +675,7 @@ public class BulkWriterTest {
             writer.appendRow(row);
             writer.commit(false);
             String filePath = writer.getBatchFiles().get(0).get(0);
-            try (Reader reader = Files.newBufferedReader(Paths.get(filePath))) {
+            try (Reader reader = Files.newBufferedReader(Paths.get(filePath), StandardCharsets.UTF_8)) {
                 List<JsonObject> rows = new Gson().fromJson(reader,
                         new TypeToken<List<JsonObject>>() {
                         }.getType());
@@ -842,7 +842,7 @@ public class BulkWriterTest {
             Assertions.assertEquals(1, filePaths.get(0).size());
 
             Gson gson = new Gson();
-            Reader reader = Files.newBufferedReader(Paths.get(filePaths.get(0).get(0)));
+            Reader reader = Files.newBufferedReader(Paths.get(filePaths.get(0).get(0)), StandardCharsets.UTF_8);
             List<JsonObject> lines = gson.fromJson(reader, new TypeToken<List<JsonObject>>() {
             }.getType());
             Assertions.assertEquals(row_count, lines.size());
@@ -1764,7 +1764,7 @@ public class BulkWriterTest {
             writer.appendRow(row);
             writer.commit(false);
             String filePath = writer.getBatchFiles().get(0).get(0);
-            try (Reader reader = Files.newBufferedReader(Paths.get(filePath))) {
+            try (Reader reader = Files.newBufferedReader(Paths.get(filePath), StandardCharsets.UTF_8)) {
                 List<JsonObject> rows = new Gson().fromJson(reader,
                         new TypeToken<List<JsonObject>>() {
                         }.getType());
@@ -1834,7 +1834,7 @@ public class BulkWriterTest {
             writer.appendRow(row);
             writer.commit(false);
             String filePath = writer.getBatchFiles().get(0).get(0);
-            try (Reader reader = Files.newBufferedReader(Paths.get(filePath))) {
+            try (Reader reader = Files.newBufferedReader(Paths.get(filePath), StandardCharsets.UTF_8)) {
                 List<JsonObject> rows = new Gson().fromJson(reader,
                         new TypeToken<List<JsonObject>>() {
                         }.getType());
@@ -1854,7 +1854,7 @@ public class BulkWriterTest {
             writer.appendRow(nullRow);
             writer.commit(false);
             String filePath = writer.getBatchFiles().get(0).get(0);
-            try (Reader reader = Files.newBufferedReader(Paths.get(filePath))) {
+            try (Reader reader = Files.newBufferedReader(Paths.get(filePath), StandardCharsets.UTF_8)) {
                 List<JsonObject> rows = new Gson().fromJson(reader,
                         new TypeToken<List<JsonObject>>() {
                         }.getType());

@@ -360,6 +360,29 @@
                 <test.groups>unit,integration,system</test.groups>
             </properties>
         </profile>
+        <!-- Runs the UTF-8 string-byte regression tests under a forced non-UTF-8
+             default charset (US-ASCII) so that the pre-fix code, which relied on
+             the JVM default charset via String.getBytes() / new FileReader, fails
+             deterministically even on the UTF-8-default CI environment. -->
+        <profile>
+            <id>utf8-regression</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <argLine>-Dfile.encoding=US-ASCII</argLine>
+                            <includes>
+                                <include>**/VectorUtilsTest.java</include>
+                                <include>**/FieldDataWrapperUtf8Test.java</include>
+                                <include>**/BulkWriterTest.java</include>
+                            </includes>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
     </profiles>
 
     <build>
