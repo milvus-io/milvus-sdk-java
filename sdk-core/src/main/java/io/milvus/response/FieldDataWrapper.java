@@ -32,6 +32,7 @@ import io.milvus.param.ParamUtils;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -557,7 +558,7 @@ public class FieldDataWrapper {
         if (object instanceof String) {
             return JsonParser.parseString((String) object);
         } else if (object instanceof byte[]) {
-            return JsonParser.parseString(new String((byte[]) object));
+            return JsonParser.parseString(new String((byte[]) object, StandardCharsets.UTF_8));
         } else {
             throw new IllegalResponseException("Illegal type value for JSON parser");
         }

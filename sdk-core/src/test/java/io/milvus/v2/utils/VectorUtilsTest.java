@@ -19,15 +19,20 @@
 
 package io.milvus.v2.utils;
 
+import com.google.protobuf.ByteString;
 import io.milvus.common.clientenum.FunctionType;
 import io.milvus.common.utils.cache.CollectionTsCache;
+import io.milvus.grpc.PlaceholderGroup;
+import io.milvus.grpc.PlaceholderType;
 import io.milvus.grpc.QueryRequest;
 import io.milvus.grpc.SearchRequest;
 import io.milvus.v2.common.ConsistencyLevel;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
+import io.milvus.v2.service.vector.request.AnnSearchReq;
 import io.milvus.v2.service.vector.request.FunctionScore;
 import io.milvus.v2.service.vector.request.QueryReq;
 import io.milvus.v2.service.vector.request.SearchReq;
+import io.milvus.v2.service.vector.request.data.EmbeddedText;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -144,5 +149,28 @@ class VectorUtilsTest {
     void getExprByIdPreservesUnicodeAndNumericStrings() {
         assertEquals("id in [\"中文\",\"42\"]",
                 new VectorUtils().getExprById("id", Arrays.asList("中文", "42")));
+    }
+
+    @Test
+    void embeddedTextPlaceholderEncodedAsUtf8() {
+        EmbeddedText text = new EmbeddedText("中文分词 café 🌍");
+        SearchRequest request = VectorUtils.convertAnnSearchParam(AnnSearchReq.builder()
+                .vectorFieldName("text_vec")
+                .vectors(Collections.singletonList(text))
+                .topK(10)
+                .metricType(io.milvus.v2.common.IndexParam.MetricType.COSINE)
+                .build(), ConsistencyLevel.STRONG);
+
+        PlaceholderGroup group;
+        try {
+            group = PlaceholderGroup.parseFrom(request.getPlaceholderGroup());
+        } catch (Exception e) {
+            throw new AssertionError("Failed to parse placeholder group", e);
+        }
+        assertEquals(1, group.getPlaceholdersCount());
+        assertEquals(PlaceholderType.VarChar, group.getPlaceholders(0).getType());
+        assertEquals(1, group.getPlaceholders(0).getValuesCount());
+        assertEquals(ByteString.copyFromUtf8("中文分词 café 🌍"),
+                group.getPlaceholders(0).getValues(0));
     }
 }

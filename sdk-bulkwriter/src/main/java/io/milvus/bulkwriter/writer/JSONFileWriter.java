@@ -7,8 +7,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedWriter;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static io.milvus.param.Constant.DYNAMIC_FIELD_NAME;
@@ -31,7 +34,7 @@ public class JSONFileWriter implements FormatFileWriter {
     }
 
     private void initWriter() throws IOException {
-        this.writer = new BufferedWriter(new java.io.FileWriter(filePath));
+        this.writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(filePath), StandardCharsets.UTF_8));
     }
 
     @Override
