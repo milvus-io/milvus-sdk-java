@@ -25,6 +25,7 @@ import io.milvus.orm.iterator.SearchIteratorV2;
 import io.milvus.v2.exception.ErrorCode;
 import io.milvus.v2.exception.MilvusClientException;
 import io.milvus.v2.service.vector.request.*;
+import io.milvus.v2.service.vector.response.ExecuteDqlResp;
 import io.milvus.v2.service.vector.response.GetResp;
 import io.milvus.v2.service.vector.response.QueryResp;
 import io.milvus.v2.service.vector.response.SearchResp;
@@ -73,6 +74,20 @@ public class MilvusClientV2Session {
     public SearchResp search(SearchReq request) {
         ensureOpen();
         return parent.search(request, clusterId);
+    }
+
+    /**
+     * Executes an ordered batch of independent read-only search requests in the bound
+     * cluster. See {@link MilvusClientV2#executeDql(ExecuteDqlReq)}.
+     *
+     * @param request execute DQL request
+     * @return {@link ExecuteDqlResp}
+     */
+
+
+    public ExecuteDqlResp executeDql(ExecuteDqlReq request) {
+        ensureOpen();
+        return parent.executeDql(request, clusterId);
     }
 
     /**
