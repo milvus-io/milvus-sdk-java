@@ -174,22 +174,40 @@ public class RpcUtils {
         // if we use 2.3.4 sdk to interact with 2.2.x server, getCode() is zero, getErrorCode() is non-zero
         // if we use <=2.3.3 sdk to interact with 2.2.x/2.3.x server, getCode() is not available, getErrorCode() is non-zero
 
-        if (status.getCode() != 0 || !status.getErrorCode().equals(io.milvus.grpc.ErrorCode.Success)) {
-
-            // 2.3.4 sdk to interact with 2.2.x server, the getCode() is zero, here we reset its value to getErrorCode()
-            int code = status.getCode();
-            if (code == 0) {
-                code = status.getErrorCode().getNumber();
-            }
+        MilvusClientException exception = mapStatusToException(status);
+        if (exception != null) {
             logger.error("{} failed, error code: {}, reason: {}", requestInfo, ErrorCode.SERVER_ERROR.getCode(),
                     status.getReason());
-            throw new MilvusClientException(ErrorCode.SERVER_ERROR, status.getReason(),
-                    code, status.getErrorCode().getNumber());
+            throw exception;
         }
 
         if (logger.isDebugEnabled()) {
             logger.debug("{} successfully!", requestInfo);
         }
+    }
+
+    /**
+     * Maps a gRPC {@link Status} to a {@link MilvusClientException}, or returns {@code null}
+     * when the status is successful. The mapping mirrors the legacy 2.2.x/2.3.x code handling:
+     * when {@code code==0} but the error code is not {@code Success}, the error code number is
+     * used as the server error code.
+     *
+     * @param status the gRPC status to map
+     * @return the mapped exception, or {@code null} if the status is successful
+     */
+
+
+    public static MilvusClientException mapStatusToException(Status status) {
+        if (status.getCode() != 0 || !status.getErrorCode().equals(io.milvus.grpc.ErrorCode.Success)) {
+            // 2.3.4 sdk to interact with 2.2.x server, the getCode() is zero, here we reset its value to getErrorCode()
+            int code = status.getCode();
+            if (code == 0) {
+                code = status.getErrorCode().getNumber();
+            }
+            return new MilvusClientException(ErrorCode.SERVER_ERROR, status.getReason(),
+                    code, status.getErrorCode().getNumber());
+        }
+        return null;
     }
 
     /**
