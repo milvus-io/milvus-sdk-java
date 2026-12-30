@@ -52,7 +52,12 @@ public enum FunctionChainStage {
     /**
      * The post-process stage, which runs after the search/rerank pipeline.
      */
-    POST_PROCESS(io.milvus.grpc.FunctionChainStage.FunctionChainStagePostProcess);
+    POST_PROCESS(io.milvus.grpc.FunctionChainStage.FunctionChainStagePostProcess),
+    /**
+     * The query-scan stage, which runs over query candidates before final pagination
+     * and projection (used by the {@code grep} operation).
+     */
+    QUERY_SCAN(io.milvus.grpc.FunctionChainStage.FunctionChainStageQueryScan);
 
     private final io.milvus.grpc.FunctionChainStage grpcStage;
 

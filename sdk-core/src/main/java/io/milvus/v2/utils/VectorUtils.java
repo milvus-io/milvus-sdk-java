@@ -99,13 +99,15 @@ public class VectorUtils {
      * Converts an SDK v2 {@link QueryReq} into a gRPC {@link QueryRequest}.
      *
      * <p>Maps the filter expression, partition names, output fields, consistency level, query
-     * parameters, offset, limit, order-by and group-by fields, and timezone onto the gRPC request.
-     * A null consistency level enables the server default.</p>
+     * parameters, offset, limit, order-by and group-by fields, timezone, and query function
+     * chains onto the gRPC request. A null consistency level enables the server default.</p>
      *
      * @param request the SDK v2 query request
      * @return the gRPC query request
      * @throws NullPointerException if {@code request} is null
-     * @throws MilvusClientException if a filter expression template value has an unsupported type
+     * @throws MilvusClientException if a filter expression template value has an unsupported type,
+     *                               or if a query function chain is invalid (null element,
+     *                               non-QUERY_SCAN stage, empty ops, or invalid output columns)
      */
 
 
@@ -133,11 +135,41 @@ public class VectorUtils {
             builder.setSkipRls(request.getSkipRls());
         }
 
+        List<io.milvus.v2.service.vector.request.FunctionChain> functionChains = request.getFunctionChains();
+        if (CollectionUtils.isNotEmpty(functionChains)) {
+            int queryScanCount = 0;
+            for (io.milvus.v2.service.vector.request.FunctionChain chain : functionChains) {
+                if (chain == null) {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "query function chains must not contain null elements");
+                }
+                if (chain.getStage() == io.milvus.v2.service.vector.request.FunctionChainStage.QUERY_SCAN) {
+                    queryScanCount++;
+                } else {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "query function chains require QUERY_SCAN stage");
+                }
+                if (chain.getOps().isEmpty()) {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "query function chain must contain at least one op");
+                }
+            }
+            if (queryScanCount > 1) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "query supports at most one QUERY_SCAN function chain");
+            }
+            builder.addAllFunctionChains(functionChains.stream()
+                    .map(io.milvus.v2.service.vector.request.FunctionChain::toGrpc)
+                    .collect(Collectors.toList()));
+        }
+
         if (StringUtils.isNotEmpty(request.getFilter())) {
             Map<String, Object> filterTemplateValues = request.getFilterTemplateValues();
-            filterTemplateValues.forEach((key, value) -> {
-                builder.putExprTemplateValues(key, deduceAndCreateTemplateValue(value));
-            });
+            if (filterTemplateValues != null) {
+                filterTemplateValues.forEach((key, value) -> {
+                    builder.putExprTemplateValues(key, deduceAndCreateTemplateValue(value));
+                });
+            }
         }
 
         // a new parameter from v2.2.9, if user didn't specify consistency level, set this parameter to true
@@ -524,6 +556,10 @@ public class VectorUtils {
                 if (chain.getStage() == io.milvus.v2.service.vector.request.FunctionChainStage.UNSPECIFIED) {
                     throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
                             "UNSPECIFIED function chain stage is not supported for search");
+                }
+                if (chain.getStage() == io.milvus.v2.service.vector.request.FunctionChainStage.QUERY_SCAN) {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "QUERY_SCAN function chain stage is not supported for search");
                 }
                 builder.addFunctionChains(chain.toGrpc());
             }

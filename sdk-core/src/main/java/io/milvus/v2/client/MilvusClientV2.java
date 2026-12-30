@@ -1447,6 +1447,53 @@ public class MilvusClientV2 {
         return query(request, null);
     }
 
+    /**
+     * Matches a VarChar/Text field using a QueryScan grep chain.
+     *
+     * <p>The grep operation filters the query candidates by matching {@code textField}
+     * with rg-style {@code args}, and each returned row carries a {@code matchField}
+     * column with the matching-line details ({@code content}, {@code line_number},
+     * {@code line_start_offset}, {@code starts}, {@code ends}). Requires a server
+     * supporting QueryScan; older servers may ignore the chain.</p>
+     *
+     * @param request the grep request
+     * @return the query response containing the matching entities plus the match field
+     */
+
+
+    public QueryResp grep(GrepReq request) {
+        return grep(request, null);
+    }
+
+    QueryResp grep(GrepReq request, String clusterId) {
+        String collection = request == null ? "" : request.getCollectionName();
+        return recordLogicalOperation("Grep", collection,
+                () -> rpcUtils.retry(() -> vectorService.grep(this.getRpcStub(), request, clusterId)));
+    }
+
+    /**
+     * Matches a VarChar/Text field using a QueryScan grep chain asynchronously.
+     *
+     * <p>Mirrors {@link #grep(GrepReq)} over the async query path, keeping parity with
+     * pymilvus's {@code AsyncMilvusClient.grep}.</p>
+     *
+     * @param request the grep request
+     * @return a future completed with QueryResp, or exceptionally when the operation fails
+     */
+
+
+    public CompletableFuture<QueryResp> grepAsync(GrepReq request) {
+        return grepAsync(request, null);
+    }
+
+    CompletableFuture<QueryResp> grepAsync(GrepReq request, String clusterId) {
+        String clientRequestId = captureClientRequestId();
+        String collection = request == null ? "" : request.getCollectionName();
+        return recordLogicalOperationAsync("Grep", collection,
+                () -> vectorService.grepAsync(
+                        () -> getFutureRpcStub(clientRequestId), request, clusterId, rpcUtils));
+    }
+
     QueryResp query(QueryReq request, String clusterId) {
         String collection = request == null ? "" : request.getCollectionName();
         return recordLogicalOperation("Query", collection,
