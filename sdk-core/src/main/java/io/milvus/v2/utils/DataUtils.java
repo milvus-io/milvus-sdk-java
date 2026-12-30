@@ -129,7 +129,120 @@ public class DataUtils {
             }
             insertBuilder = null;
             fillFieldsData(requestParam, descColl);
+            applyWriteCondition(requestParam, fieldOps, descColl);
             return upsertBuilder.build();
+        }
+
+        private void applyWriteCondition(UpsertReq requestParam, List<FieldPartialUpdateOp> fieldOps,
+                                         DescribeCollectionResp descColl) {
+            UpsertReq.WriteCondition condition = requestParam.getWriteCondition();
+            if (condition == null) {
+                return;
+            }
+            String field = condition.getField();
+            if (field == null || field.isEmpty()) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "write_condition.field must be a nonempty field name");
+            }
+            UpsertReq.WriteCondition.Op op = condition.getOp();
+            if (op == null || op == UpsertReq.WriteCondition.Op.UNSPECIFIED) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "write_condition.op must be gt or gte");
+            }
+            UpsertReq.WriteCondition.MissingRowPolicy onMissing = condition.getOnMissing();
+            if (onMissing == null) {
+                onMissing = UpsertReq.WriteCondition.MissingRowPolicy.INSERT_IF_MISSING;
+            }
+
+            // a write condition implies partial-update semantics (pymilvus parity); the
+            // flag is already set from requestParam.isPartialUpdate() in buildUpsertRequest,
+            // which returns true whenever a write condition is present
+
+            validateWriteConditionField(field, descColl);
+
+            // the version column must be supplied in the row data
+            Set<String> suppliedFields = new HashSet<>();
+            for (FieldData fd : upsertBuilder.getFieldsDataList()) {
+                suppliedFields.add(fd.getFieldName());
+            }
+            if (!suppliedFields.contains(field)) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "write_condition version column must be supplied: " + field);
+            }
+
+            // the version field itself permits only REPLACE; GTE permits only REPLACE on all fields
+            boolean gte = op == UpsertReq.WriteCondition.Op.GTE;
+            for (FieldPartialUpdateOp operation : fieldOps) {
+                if (operation.getOp() != FieldPartialUpdateOp.OpType.REPLACE
+                        && (operation.getFieldName().equals(field) || gte)) {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "write_condition is incompatible with field_ops");
+                }
+            }
+
+            io.milvus.grpc.WriteCondition.Builder builder = io.milvus.grpc.WriteCondition.newBuilder()
+                    .setField(field)
+                    .setOp(convertWriteConditionOp(op))
+                    .setOnMissing(convertMissingRowPolicy(onMissing));
+            upsertBuilder.setWriteCondition(builder.build());
+        }
+
+        private static void validateWriteConditionField(String field, DescribeCollectionResp descColl) {
+            CreateCollectionReq.FieldSchema fieldSchema = null;
+            for (CreateCollectionReq.FieldSchema schema : descColl.getCollectionSchema().getFieldSchemaList()) {
+                if (field.equals(schema.getName())) {
+                    fieldSchema = schema;
+                    break;
+                }
+            }
+            if (fieldSchema == null) {
+                // a field absent from the (possibly cached) schema may appear after the collection
+                // was recreated/altered; use DataNotMatchException so the upsert schema-refresh
+                // retry path in VectorService.upsert can refetch the collection and rebuild
+                throw new DataNotMatchException(
+                        "write_condition field is absent from the collection schema: " + field);
+            }
+            if (Boolean.TRUE.equals(fieldSchema.getIsPrimaryKey())
+                    || Boolean.TRUE.equals(fieldSchema.getIsPartitionKey())
+                    || Boolean.TRUE.equals(fieldSchema.getIsClusteringKey())) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "write_condition field must not be a primary/partition/clustering key: " + field);
+            }
+            io.milvus.v2.common.DataType dataType = fieldSchema.getDataType();
+            if (dataType != io.milvus.v2.common.DataType.Int8
+                    && dataType != io.milvus.v2.common.DataType.Int16
+                    && dataType != io.milvus.v2.common.DataType.Int32
+                    && dataType != io.milvus.v2.common.DataType.Int64) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "write_condition field must be an integer scalar column: " + field);
+            }
+        }
+
+        private static io.milvus.grpc.WriteCondition.Op convertWriteConditionOp(UpsertReq.WriteCondition.Op op) {
+            switch (op) {
+                case GT:
+                    return io.milvus.grpc.WriteCondition.Op.GT;
+                case GTE:
+                    return io.milvus.grpc.WriteCondition.Op.GTE;
+                default:
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "Unsupported write_condition op: " + op);
+            }
+        }
+
+        private static io.milvus.grpc.WriteCondition.MissingRowPolicy convertMissingRowPolicy(
+                UpsertReq.WriteCondition.MissingRowPolicy onMissing) {
+            switch (onMissing) {
+                case INSERT_IF_MISSING:
+                    return io.milvus.grpc.WriteCondition.MissingRowPolicy.INSERT_IF_MISSING;
+                case SKIP_IF_MISSING:
+                    return io.milvus.grpc.WriteCondition.MissingRowPolicy.SKIP_IF_MISSING;
+                case ERROR_IF_MISSING:
+                    return io.milvus.grpc.WriteCondition.MissingRowPolicy.ERROR_IF_MISSING;
+                default:
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "Unsupported write_condition on_missing policy: " + onMissing);
+            }
         }
 
         private static List<FieldPartialUpdateOp> convertFieldOps(List<UpsertReq.FieldPartialUpdateOp> requestFieldOps) {
