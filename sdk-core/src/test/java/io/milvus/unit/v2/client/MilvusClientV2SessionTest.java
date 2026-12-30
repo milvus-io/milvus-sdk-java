@@ -23,6 +23,7 @@ import io.milvus.v2.client.MilvusClientV2;
 import io.milvus.v2.client.MilvusClientV2Session;
 import io.milvus.v2.exception.MilvusClientException;
 import io.milvus.v2.service.vector.request.ExecuteDqlReq;
+import io.milvus.v2.service.vector.request.GrepReq;
 import io.milvus.v2.service.vector.request.GetReq;
 import io.milvus.v2.service.vector.request.HybridSearchReq;
 import io.milvus.v2.service.vector.request.QueryIteratorReq;
@@ -79,6 +80,8 @@ class MilvusClientV2SessionTest {
         assertNull(session.get(GetReq.builder().build()));
         assertNull(session.getAsync(GetReq.builder().build()));
         assertNull(session.executeDql(ExecuteDqlReq.builder().build()));
+        assertNull(session.grep(GrepReq.builder().build()));
+        assertNull(session.grepAsync(GrepReq.builder().build()));
     }
 
     @Test
@@ -97,6 +100,8 @@ class MilvusClientV2SessionTest {
         assertThrows(MilvusClientException.class, () -> session.get(GetReq.builder().build()));
         assertThrows(MilvusClientException.class, () -> session.getAsync(GetReq.builder().build()));
         assertThrows(MilvusClientException.class, () -> session.executeDql(ExecuteDqlReq.builder().build()));
+        assertThrows(MilvusClientException.class, () -> session.grep(GrepReq.builder().build()));
+        assertThrows(MilvusClientException.class, () -> session.grepAsync(GrepReq.builder().build()));
     }
 
     @Test
