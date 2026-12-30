@@ -59,6 +59,7 @@ public class UpsertReq {
     private String partitionName;
     private boolean partialUpdate;
     private List<FieldPartialUpdateOp> fieldOps;
+    private WriteCondition writeCondition;
 
     private String rlsPrincipal;
     private Boolean skipRls;
@@ -70,6 +71,7 @@ public class UpsertReq {
         this.partitionName = builder.partitionName;
         this.partialUpdate = builder.partialUpdate;
         this.fieldOps = builder.fieldOps;
+        this.writeCondition = builder.writeCondition;
         this.rlsPrincipal = builder.rlsPrincipal;
         this.skipRls = builder.skipRls;
 
@@ -182,6 +184,9 @@ public class UpsertReq {
 
 
     public boolean isPartialUpdate() {
+        if (writeCondition != null) {
+            return true;
+        }
         if (partialUpdate || fieldOps == null) {
             return partialUpdate;
         }
@@ -225,6 +230,29 @@ public class UpsertReq {
 
     public void setFieldOps(List<FieldPartialUpdateOp> fieldOps) {
         this.fieldOps = fieldOps;
+    }
+
+    /**
+     * Returns the write condition for a conditional upsert.
+     *
+     * @return the write condition, or {@code null} for an ordinary upsert
+     */
+
+
+    public WriteCondition getWriteCondition() {
+        return writeCondition;
+    }
+
+    /**
+     * Sets the write condition for a conditional upsert. Setting a condition
+     * implies {@code partialUpdate=true}.
+     *
+     * @param writeCondition the write condition, or {@code null} for an ordinary upsert
+     */
+
+
+    public void setWriteCondition(WriteCondition writeCondition) {
+        this.writeCondition = writeCondition;
     }
 
     /**
@@ -279,6 +307,7 @@ public class UpsertReq {
                 ", partitionName='" + partitionName + '\'' +
                 ", partialUpdate=" + isPartialUpdate() +
                 ", fieldOps=" + fieldOps +
+                ", writeCondition=" + writeCondition +
                 ", rlsPrincipal='" + rlsPrincipal + '\'' +
                 ", skipRls=" + skipRls +
                 '}';
@@ -296,6 +325,7 @@ public class UpsertReq {
         private String partitionName = "";
         private boolean partialUpdate = false; // default value
         private List<FieldPartialUpdateOp> fieldOps = null;
+        private WriteCondition writeCondition;
 
         private String rlsPrincipal;
         private Boolean skipRls;
@@ -375,6 +405,20 @@ public class UpsertReq {
 
         public UpsertReqBuilder fieldOps(List<FieldPartialUpdateOp> fieldOps) {
             this.fieldOps = fieldOps;
+            return this;
+        }
+
+        /**
+         * Sets the write condition for a conditional upsert. Setting a condition
+         * implies {@code partialUpdate=true}.
+         *
+         * @param writeCondition the write condition, or {@code null} for an ordinary upsert
+         * @return this builder
+         */
+
+
+        public UpsertReqBuilder writeCondition(WriteCondition writeCondition) {
+            this.writeCondition = writeCondition;
             return this;
         }
 
@@ -590,6 +634,183 @@ public class UpsertReq {
 
             public FieldPartialUpdateOp build() {
                 return new FieldPartialUpdateOp(this);
+            }
+        }
+    }
+
+    /**
+     * A row-level version comparison used for a conditional upsert.
+     * <p>
+     * The condition compares the supplied value of an integer {@code field} against
+     * the stored value; only matching rows are written. Setting a condition implies
+     * {@code partialUpdate=true}. The version field itself permits only
+     * {@link FieldPartialUpdateOp.OpType#REPLACE}; {@link Op#GTE} permits only
+     * {@code REPLACE} operations on every field.
+     */
+
+
+    public static class WriteCondition {
+        private final String field;
+        private final Op op;
+        private final MissingRowPolicy onMissing;
+
+        private WriteCondition(WriteConditionBuilder builder) {
+            this.field = builder.field;
+            this.op = builder.op;
+            this.onMissing = builder.onMissing;
+        }
+
+        /**
+         * Creates a new {@code WriteCondition} builder.
+         *
+         * @return the builder
+         */
+
+
+        public static WriteConditionBuilder builder() {
+            return new WriteConditionBuilder();
+        }
+
+        /**
+         * Returns the integer field name compared by this condition.
+         *
+         * @return the version field name
+         */
+
+
+        public String getField() {
+            return field;
+        }
+
+        /**
+         * Returns the comparison operator.
+         *
+         * @return the comparison operator
+         */
+
+
+        public Op getOp() {
+            return op;
+        }
+
+        /**
+         * Returns the policy applied when the row is missing.
+         *
+         * @return the missing-row policy
+         */
+
+
+        public MissingRowPolicy getOnMissing() {
+            return onMissing;
+        }
+
+        @Override
+        public String toString() {
+            return "WriteCondition{" +
+                    "field='" + field + '\'' +
+                    ", op=" + op +
+                    ", onMissing=" + onMissing +
+                    '}';
+        }
+
+        /**
+         * The comparison operator of a {@link WriteCondition}.
+         */
+
+
+        public enum Op {
+            /**
+             * The operator is unspecified or not applicable.
+             */
+            UNSPECIFIED,
+            /**
+             * Write only when the incoming value is greater than the stored value.
+             */
+            GT,
+            /**
+             * Write only when the incoming value is greater than or equal to the stored value.
+             */
+            GTE
+        }
+
+        /**
+         * The policy applied when the version row is missing.
+         */
+
+
+        public enum MissingRowPolicy {
+            /**
+             * Insert the row when it is missing (the default).
+             */
+            INSERT_IF_MISSING,
+            /**
+             * Skip the row when it is missing.
+             */
+            SKIP_IF_MISSING,
+            /**
+             * Reject the row when it is missing.
+             */
+            ERROR_IF_MISSING
+        }
+
+        /**
+         * Builder for {@link WriteCondition}.
+         */
+
+
+        public static class WriteConditionBuilder {
+            private String field;
+            private Op op;
+            private MissingRowPolicy onMissing = MissingRowPolicy.INSERT_IF_MISSING;
+
+            /**
+             * Sets the integer field name compared by this condition.
+             *
+             * @param field the version field name
+             * @return this builder
+             */
+
+
+            public WriteConditionBuilder field(String field) {
+                this.field = field;
+                return this;
+            }
+
+            /**
+             * Sets the comparison operator.
+             *
+             * @param op the comparison operator
+             * @return this builder
+             */
+
+
+            public WriteConditionBuilder op(Op op) {
+                this.op = op;
+                return this;
+            }
+
+            /**
+             * Sets the policy applied when the row is missing.
+             *
+             * @param onMissing the missing-row policy
+             * @return this builder
+             */
+
+
+            public WriteConditionBuilder onMissing(MissingRowPolicy onMissing) {
+                this.onMissing = onMissing;
+                return this;
+            }
+
+            /**
+             * Builds the {@link WriteCondition}.
+             *
+             * @return the write condition
+             */
+
+
+            public WriteCondition build() {
+                return new WriteCondition(this);
             }
         }
     }

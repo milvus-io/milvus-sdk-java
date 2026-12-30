@@ -1357,7 +1357,10 @@ public class MilvusClientV2 {
      *
      * <p>When the primary key already exists, the existing entity is deleted and replaced
      * with the new data (override mode). When it does not exist, an insert is performed.
-     * Use {@link UpsertReq#isPartialUpdate()} for merge-mode partial field updates.</p>
+     * Use {@link UpsertReq#isPartialUpdate()} for merge-mode partial field updates, and
+     * {@link UpsertReq#getWriteCondition()} for an integer version comparison that gates
+     * the write (a conditional upsert, which also implies partial update and returns
+     * {@link UpsertResp#getSuccIndex()} aligned with the written rows).</p>
      *
      * @param request the upsert request
      * @return the upsert response containing the upserted count and primary keys

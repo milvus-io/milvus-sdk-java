@@ -123,6 +123,17 @@ class UpsertReqTest {
     }
 
     @Test
+    void isPartialUpdateConsidersWriteCondition() {
+        UpsertReq req = UpsertReq.builder()
+                .writeCondition(UpsertReq.WriteCondition.builder()
+                        .field("version")
+                        .op(UpsertReq.WriteCondition.Op.GT)
+                        .build())
+                .build();
+        assertTrue(req.isPartialUpdate());
+    }
+
+    @Test
     void fieldPartialUpdateOpBuilderAndEnum() {
         FieldPartialUpdateOp op = FieldPartialUpdateOp.builder()
                 .fieldName("tags")

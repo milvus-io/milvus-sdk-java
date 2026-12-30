@@ -36,10 +36,16 @@ public class UpsertResp {
     private List<Object> primaryKeys;
     private Long cost;
 
+    // For a conditional upsert, indexes of the successful rows in the original request.
+    // Omitted/skipped rows do not appear. Empty for an ordinary upsert (pymilvus parity:
+    // succ_index is only populated when a write condition is set).
+    private List<Integer> succIndex;
+
     private UpsertResp(UpsertRespBuilder builder) {
         this.upsertCnt = builder.upsertCnt;
         this.primaryKeys = builder.primaryKeys;
         this.cost = builder.cost;
+        this.succIndex = builder.succIndex;
     }
 
     // Getters and Setters
@@ -108,12 +114,37 @@ public class UpsertResp {
         this.cost = cost;
     }
 
+    /**
+     * Returns the indexes of the successful rows for a conditional upsert.
+     * <p>
+     * The indexes refer to the original request rows and are aligned with the written
+     * primary keys; omitted/skipped rows do not appear. Empty for an ordinary upsert.
+     *
+     * @return the successful row indexes
+     */
+
+    public List<Integer> getSuccIndex() {
+        return succIndex;
+    }
+
+    /**
+     * Sets the indexes of the successful rows for a conditional upsert.
+     *
+     * @param succIndex the successful row indexes
+     */
+
+
+    public void setSuccIndex(List<Integer> succIndex) {
+        this.succIndex = succIndex;
+    }
+
     @Override
     public String toString() {
         return "UpsertResp{" +
                 "upsertCnt=" + upsertCnt +
                 ", primaryKeys=" + primaryKeys +
                 ", cost=" + cost +
+                ", succIndex=" + succIndex +
                 '}';
     }
 
@@ -137,6 +168,7 @@ public class UpsertResp {
         private long upsertCnt;
         private List<Object> primaryKeys = new ArrayList<>(); // default value
         private Long cost;
+        private List<Integer> succIndex = new ArrayList<>();
 
         private UpsertRespBuilder() {
         }
@@ -177,6 +209,19 @@ public class UpsertResp {
 
         public UpsertRespBuilder cost(Long cost) {
             this.cost = cost;
+            return this;
+        }
+
+        /**
+         * Sets the indexes of the successful rows for a conditional upsert.
+         *
+         * @param succIndex the successful row indexes
+         * @return this builder
+         */
+
+
+        public UpsertRespBuilder succIndex(List<Integer> succIndex) {
+            this.succIndex = succIndex;
             return this;
         }
 
