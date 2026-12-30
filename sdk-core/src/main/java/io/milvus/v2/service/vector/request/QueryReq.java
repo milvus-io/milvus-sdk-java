@@ -70,6 +70,9 @@ public class QueryReq {
     private String rlsPrincipal;
     private Boolean skipRls;
 
+    // Function chains applied to the query. At most one QUERY_SCAN chain (grep) is allowed.
+    private List<FunctionChain> functionChains;
+
     private QueryReq(QueryReqBuilder builder) {
         this.databaseName = builder.databaseName;
         this.collectionName = builder.collectionName;
@@ -87,6 +90,7 @@ public class QueryReq {
         this.filterTemplateValues = builder.filterTemplateValues;
         this.timezone = builder.timezone;
         this.groupByFields = builder.groupByFields;
+        this.functionChains = builder.functionChains;
         this.rlsPrincipal = builder.rlsPrincipal;
         this.skipRls = builder.skipRls;
 
@@ -443,6 +447,29 @@ public class QueryReq {
     }
 
     /**
+     * Returns the function chains applied to the query.
+     *
+     * @return the function chains, or {@code null} when none are applied
+     */
+
+
+    public List<FunctionChain> getFunctionChains() {
+        return functionChains;
+    }
+
+    /**
+     * Sets the function chains applied to the query. At most one
+     * {@link FunctionChainStage#QUERY_SCAN} chain (grep) is allowed.
+     *
+     * @param functionChains the function chains, or {@code null} to clear them
+     */
+
+
+    public void setFunctionChains(List<FunctionChain> functionChains) {
+        this.functionChains = functionChains;
+    }
+
+    /**
      * Returns the row-level security (RLS) principal for the operation.
      *
      * @return the RLS principal
@@ -503,6 +530,7 @@ public class QueryReq {
                 ", orderByFields=" + orderByFields +
                 ", queryParams=" + queryParams +
                 ", groupByFields=" + groupByFields +
+                ", functionChains=" + functionChains +
 //                ", filterTemplateValues=" + filterTemplateValues +
                 ", rlsPrincipal='" + rlsPrincipal + '\'' +
                 ", skipRls=" + skipRls +
@@ -531,6 +559,7 @@ public class QueryReq {
         private Map<String, Object> queryParams = new HashMap<>();
         private Map<String, Object> filterTemplateValues = new HashMap<>();
         private List<String> groupByFields = new ArrayList<>();
+        private List<FunctionChain> functionChains;
 
         private String rlsPrincipal;
         private Boolean skipRls;
@@ -739,6 +768,20 @@ public class QueryReq {
 
         public QueryReqBuilder groupByFields(List<String> groupByFields) {
             this.groupByFields = groupByFields;
+            return this;
+        }
+
+        /**
+         * Sets the function chains applied to the query. At most one
+         * {@link FunctionChainStage#QUERY_SCAN} chain (grep) is allowed.
+         *
+         * @param functionChains the function chains, or {@code null} to clear them
+         * @return this builder
+         */
+
+
+        public QueryReqBuilder functionChains(List<FunctionChain> functionChains) {
+            this.functionChains = functionChains;
             return this;
         }
 

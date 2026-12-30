@@ -28,12 +28,14 @@ import io.milvus.v2.service.vector.response.*;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Tag("integration")
@@ -159,5 +161,111 @@ class VectorQueryTest extends BaseTest {
                         .filter("element_filter(clips, $[tag] == \"sports\")")
                         .build()));
         Assertions.assertEquals(ErrorCode.SERVER_ERROR, ex.getErrorCode());
+    }
+
+    @Test
+    void testGrepBuildsQueryScanChainAndDecodesMatches() {
+        String match1 = "[{\"content\":\"TIMED OUT\",\"line_number\":2,\"line_start_offset\":22,"
+                + "\"starts\":[44],\"ends\":[53]}]";
+        QueryResults response = QueryResults.newBuilder()
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .addFieldsData(FieldData.newBuilder()
+                        .setFieldName("id")
+                        .setType(DataType.Int64)
+                        .setScalars(ScalarField.newBuilder()
+                                .setLongData(LongArray.newBuilder().addData(10L).build())
+                                .build())
+                        .build())
+                .addFieldsData(FieldData.newBuilder()
+                        .setFieldName("matches")
+                        .setType(DataType.JSON)
+                        .setScalars(ScalarField.newBuilder()
+                                .setJsonData(JSONArray.newBuilder()
+                                        .addData(com.google.protobuf.ByteString.copyFromUtf8(match1))
+                                        .build())
+                                .build())
+                        .build())
+                .build();
+        when(blockingStub.query(any())).thenReturn(response);
+
+        QueryResp resp = client_v2.grep(GrepReq.builder()
+                .collectionName("book")
+                .textField("content")
+                .args("-i -e 'timeout'")
+                .outputFields(Collections.singletonList("id"))
+                .matchField("matches")
+                .build());
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(blockingStub).query(captor.capture());
+        QueryRequest rpcRequest = captor.getValue();
+        Assertions.assertEquals(1, rpcRequest.getFunctionChainsCount());
+        io.milvus.grpc.FunctionChain chain = rpcRequest.getFunctionChains(0);
+        Assertions.assertEquals("grep", chain.getName());
+        Assertions.assertEquals(io.milvus.grpc.FunctionChainStage.FunctionChainStageQueryScan, chain.getStage());
+        Assertions.assertEquals(Collections.singletonList("matches"), chain.getOutputColumnsList());
+        Assertions.assertEquals("grep", chain.getOps(0).getOp());
+        Assertions.assertEquals(Collections.singletonList("content"), chain.getOps(0).getInputsList());
+        Assertions.assertEquals(Collections.singletonList("matches"), chain.getOps(0).getOutputsList());
+        Assertions.assertEquals("-i -e 'timeout'", chain.getOps(0).getParamsOrThrow("arguments").getStringValue());
+
+        Assertions.assertEquals(1, resp.getQueryResults().size());
+        Assertions.assertEquals(10L, resp.getQueryResults().get(0).getEntity().get("id"));
+        com.google.gson.JsonElement matches =
+                (com.google.gson.JsonElement) resp.getQueryResults().get(0).getEntity().get("matches");
+        Assertions.assertTrue(matches.isJsonArray());
+        Assertions.assertEquals("TIMED OUT",
+                matches.getAsJsonArray().get(0).getAsJsonObject().get("content").getAsString());
+    }
+
+    @Test
+    void testGrepRejectsInvalidParameters() {
+        MilvusClientException ex = Assertions.assertThrows(MilvusClientException.class,
+                () -> client_v2.grep(GrepReq.builder()
+                        .collectionName("book")
+                        .textField("")
+                        .args("-e 'x'")
+                        .build()));
+        Assertions.assertEquals(ErrorCode.INVALID_PARAMS, ex.getErrorCode());
+
+        MilvusClientException argsEx = Assertions.assertThrows(MilvusClientException.class,
+                () -> client_v2.grep(GrepReq.builder()
+                        .collectionName("book")
+                        .textField("content")
+                        .args("")
+                        .build()));
+        Assertions.assertEquals(ErrorCode.INVALID_PARAMS, argsEx.getErrorCode());
+
+        MilvusClientException matchEx = Assertions.assertThrows(MilvusClientException.class,
+                () -> client_v2.grep(GrepReq.builder()
+                        .collectionName("book")
+                        .textField("content")
+                        .args("-e 'x'")
+                        .matchField("")
+                        .build()));
+        Assertions.assertEquals(ErrorCode.INVALID_PARAMS, matchEx.getErrorCode());
+    }
+
+    @Test
+    void testGrepWithFilterWithoutTemplateValuesDoesNotNpe() {
+        QueryResults response = QueryResults.newBuilder()
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .build();
+        when(blockingStub.query(any())).thenReturn(response);
+
+        GrepReq request = GrepReq.builder()
+                .collectionName("book")
+                .textField("content")
+                .args("-e 'timeout'")
+                .filter("id > 0")
+                .build();
+        request.setFilterTemplateValues(null);
+
+        QueryResp resp = client_v2.grep(request);
+
+        Assertions.assertNotNull(resp);
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(blockingStub).query(captor.capture());
+        Assertions.assertEquals("id > 0", captor.getValue().getExpr());
     }
 }

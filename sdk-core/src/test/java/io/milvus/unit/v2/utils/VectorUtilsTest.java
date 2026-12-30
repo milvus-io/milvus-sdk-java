@@ -253,4 +253,116 @@ class VectorUtilsTest {
 
         assertEquals(0, request.getFunctionScore().getFunctions(0).getParamsCount());
     }
+
+    @Test
+    void queryConversionAcceptsSingleQueryScanChain() {
+        io.milvus.v2.service.vector.request.FunctionChain chain =
+                io.milvus.v2.service.vector.request.FunctionChain.builder()
+                        .stage(io.milvus.v2.service.vector.request.FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .outputColumns(Collections.singletonList("matches"))
+                        .grep("content", "-e 'x'", "matches")
+                        .build();
+        QueryRequest request = new VectorUtils().ConvertToGrpcQueryRequest(QueryReq.builder()
+                .collectionName("coll")
+                .functionChains(Collections.singletonList(chain))
+                .build());
+
+        assertEquals(1, request.getFunctionChainsCount());
+        assertEquals(io.milvus.grpc.FunctionChainStage.FunctionChainStageQueryScan,
+                request.getFunctionChains(0).getStage());
+        assertEquals("grep", request.getFunctionChains(0).getOps(0).getOp());
+    }
+
+    @Test
+    void queryConversionRejectsNonQueryScanChain() {
+        io.milvus.v2.service.vector.request.FunctionChain chain =
+                io.milvus.v2.service.vector.request.FunctionChain.builder()
+                        .stage(io.milvus.v2.service.vector.request.FunctionChainStage.L2_RERANK)
+                        .limit(10)
+                        .build();
+        MilvusClientException ex = assertThrows(MilvusClientException.class,
+                () -> new VectorUtils().ConvertToGrpcQueryRequest(QueryReq.builder()
+                        .collectionName("coll")
+                        .functionChains(Collections.singletonList(chain))
+                        .build()));
+        assertTrue(ex.getMessage().contains("QUERY_SCAN"));
+    }
+
+    @Test
+    void queryConversionRejectsMultipleQueryScanChains() {
+        io.milvus.v2.service.vector.request.FunctionChain chain =
+                io.milvus.v2.service.vector.request.FunctionChain.builder()
+                        .stage(io.milvus.v2.service.vector.request.FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .grep("content", "-e 'x'", "matches")
+                        .build();
+        MilvusClientException ex = assertThrows(MilvusClientException.class,
+                () -> new VectorUtils().ConvertToGrpcQueryRequest(QueryReq.builder()
+                        .collectionName("coll")
+                        .functionChains(Arrays.asList(chain, chain))
+                        .build()));
+        assertTrue(ex.getMessage().contains("at most one QUERY_SCAN"));
+    }
+
+    @Test
+    void queryConversionRejectsNullChainElement() {
+        MilvusClientException ex = assertThrows(MilvusClientException.class,
+                () -> new VectorUtils().ConvertToGrpcQueryRequest(QueryReq.builder()
+                        .collectionName("coll")
+                        .functionChains(Collections.singletonList(null))
+                        .build()));
+        assertTrue(ex.getMessage().contains("must not contain null"));
+    }
+
+    @Test
+    void queryConversionRejectsQueryScanChainWithoutOps() {
+        io.milvus.v2.service.vector.request.FunctionChain chain =
+                io.milvus.v2.service.vector.request.FunctionChain.builder()
+                        .stage(io.milvus.v2.service.vector.request.FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .build();
+        MilvusClientException ex = assertThrows(MilvusClientException.class,
+                () -> new VectorUtils().ConvertToGrpcQueryRequest(QueryReq.builder()
+                        .collectionName("coll")
+                        .functionChains(Collections.singletonList(chain))
+                        .build()));
+        assertTrue(ex.getMessage().contains("at least one op"));
+    }
+
+    @Test
+    void searchConversionRejectsQueryScanChain() {
+        io.milvus.v2.service.vector.request.FunctionChain chain =
+                io.milvus.v2.service.vector.request.FunctionChain.builder()
+                        .stage(io.milvus.v2.service.vector.request.FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .grep("content", "-e 'x'", "matches")
+                        .build();
+        MilvusClientException ex = assertThrows(MilvusClientException.class,
+                () -> new VectorUtils().ConvertToGrpcSearchRequest(SearchReq.builder()
+                        .collectionName("coll")
+                        .functionChains(Collections.singletonList(chain))
+                        .ids(Collections.singletonList(1L))
+                        .limit(1)
+                        .build()));
+        assertTrue(ex.getMessage().contains("QUERY_SCAN"));
+    }
+
+    @Test
+    void searchConversionAcceptsRerankChain() {
+        io.milvus.v2.service.vector.request.FunctionChain chain =
+                io.milvus.v2.service.vector.request.FunctionChain.builder()
+                        .stage(io.milvus.v2.service.vector.request.FunctionChainStage.L2_RERANK)
+                        .limit(10)
+                        .build();
+        SearchRequest request = new VectorUtils().ConvertToGrpcSearchRequest(SearchReq.builder()
+                .collectionName("coll")
+                .functionChains(Collections.singletonList(chain))
+                .ids(Collections.singletonList(1L))
+                .limit(1)
+                .build());
+        assertEquals(1, request.getFunctionChainsCount());
+        assertEquals(io.milvus.grpc.FunctionChainStage.FunctionChainStageL2Rerank,
+                request.getFunctionChains(0).getStage());
+    }
 }

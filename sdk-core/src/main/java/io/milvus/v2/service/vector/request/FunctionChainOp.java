@@ -32,9 +32,9 @@ import java.util.Map;
  * A single operation in a {@link FunctionChain} pipeline. Mirrors PyMilvus's
  * {@code FunctionChainOp}. The {@code op} name is a server-recognized operation name; the
  * Milvus proto lists e.g. {@code "map"}, {@code "filter"}, {@code "sort"}, {@code "limit"},
- * and {@code "merge"}. The static {@code map}/{@code sort}/{@code limit} factories set a
- * valid op; the raw builder only requires a non-empty string so future server ops remain
- * expressible.
+ * and {@code "merge"}. The static {@code map}/{@code sort}/{@code limit}/{@code grep}
+ * factories set a valid op; the raw builder only requires a non-empty string so future
+ * server ops remain expressible.
  */
 
 
@@ -54,6 +54,12 @@ public class FunctionChainOp {
      */
 
     public static final String OP_LIMIT = "limit";
+    /**
+     * The {@code grep} operation, which filters query candidates by matching a
+     * VarChar/Text field with rg-style arguments.
+     */
+
+    public static final String OP_GREP = "grep";
 
     private final String op;
     private final FunctionChainExpr expr;
@@ -153,6 +159,17 @@ public class FunctionChainOp {
         return builder.build();
     }
 
+    @Override
+    public String toString() {
+        return "FunctionChainOp{" +
+                "op='" + op + '\'' +
+                ", expr=" + expr +
+                ", inputs=" + inputs +
+                ", outputs=" + outputs +
+                ", params=" + params +
+                '}';
+    }
+
     static FunctionChainOp map(String output, FunctionChainExpr expr) {
         if (output == null || output.isEmpty()) {
             throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
@@ -195,6 +212,28 @@ public class FunctionChainOp {
         params.put("limit", FunctionParamValue.of((long) limit));
         params.put("offset", FunctionParamValue.of((long) offset));
         return builder().op(OP_LIMIT).params(params).build();
+    }
+
+    static FunctionChainOp grep(String input, String arguments, String output) {
+        if (input == null || input.isEmpty()) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                    "Function chain grep input must be a non-empty string");
+        }
+        if (arguments == null || arguments.trim().isEmpty()) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                    "Function chain grep arguments must be a non-empty string");
+        }
+        if (output == null || output.isEmpty()) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                    "Function chain grep output must be a non-empty string");
+        }
+        Map<String, FunctionParamValue> params = new LinkedHashMap<>();
+        params.put("arguments", FunctionParamValue.of(arguments));
+        return builder().op(OP_GREP)
+                .inputs(Collections.singletonList(input))
+                .outputs(Collections.singletonList(output))
+                .params(params)
+                .build();
     }
 
     /**

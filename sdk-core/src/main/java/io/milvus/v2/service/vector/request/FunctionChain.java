@@ -26,9 +26,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * An ordered rerank/refine plan applied to search results. Mirrors PyMilvus's
+ * A function chain applied to search or query results. Mirrors PyMilvus's
  * {@code FunctionChain}: a fluent builder that composes {@code map}, {@code sort}, and
- * {@code limit} operations and serializes to the gRPC {@code FunctionChain} message.
+ * {@code limit} operations for rerank/refine, and a {@code grep} operation for
+ * {@link FunctionChainStage#QUERY_SCAN} queries. The {@link #getOutputColumns()} projection
+ * is only supported on named {@link FunctionChainStage#QUERY_SCAN} chains. The chain is
+ * serialized to the gRPC {@code FunctionChain} message.
  *
  * <pre>{@code
  * FunctionChain chain = FunctionChain.builder()
@@ -52,11 +55,13 @@ public class FunctionChain {
     private final FunctionChainStage stage;
     private final String name;
     private final List<FunctionChainOp> ops;
+    private final List<String> outputColumns;
 
     private FunctionChain(FunctionChainBuilder builder) {
         this.stage = builder.stage;
         this.name = builder.name;
         this.ops = new ArrayList<>(builder.ops);
+        this.outputColumns = new ArrayList<>(builder.outputColumns);
     }
 
     /**
@@ -104,6 +109,17 @@ public class FunctionChain {
     }
 
     /**
+     * Returns the columns exported into the query results by this chain.
+     *
+     * @return the exported output columns
+     */
+
+
+    public List<String> getOutputColumns() {
+        return outputColumns;
+    }
+
+    /**
      * Converts this function chain into the gRPC {@code FunctionChain} message.
      *
      * @return the gRPC function chain
@@ -113,9 +129,20 @@ public class FunctionChain {
     public io.milvus.grpc.FunctionChain toGrpc() {
         io.milvus.grpc.FunctionChain.Builder builder = io.milvus.grpc.FunctionChain.newBuilder()
                 .setName(name)
-                .setStage(stage.toGrpc());
+                .setStage(stage.toGrpc())
+                .addAllOutputColumns(outputColumns);
         ops.forEach(op -> builder.addOps(op.toGrpc()));
         return builder.build();
+    }
+
+    @Override
+    public String toString() {
+        return "FunctionChain{" +
+                "stage=" + stage +
+                ", name='" + name + '\'' +
+                ", ops=" + ops +
+                ", outputColumns=" + outputColumns +
+                '}';
     }
 
     /**
@@ -127,6 +154,7 @@ public class FunctionChain {
         private FunctionChainStage stage = FunctionChainStage.UNSPECIFIED;
         private String name = "";
         private final List<FunctionChainOp> ops = new ArrayList<>();
+        private final List<String> outputColumns = new ArrayList<>();
 
         private FunctionChainBuilder() {
         }
@@ -222,13 +250,83 @@ public class FunctionChain {
         }
 
         /**
+         * Sets the columns exported into the query results by this chain. A non-empty
+         * projection requires a named {@link FunctionChainStage#QUERY_SCAN} chain.
+         *
+         * @param outputColumns the output columns to export
+         * @return this builder
+         * @throws MilvusClientException if the column list is {@code null}
+         */
+
+
+        public FunctionChainBuilder outputColumns(List<String> outputColumns) {
+            if (outputColumns == null) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "Function chain output columns must not be null");
+            }
+            this.outputColumns.clear();
+            this.outputColumns.addAll(outputColumns);
+            return this;
+        }
+
+        /**
+         * Adds a {@code grep} operation that filters query candidates by matching a
+         * VarChar/Text field with rg-style arguments. Requires a
+         * {@link FunctionChainStage#QUERY_SCAN} stage.
+         *
+         * @param input     the text field to match
+         * @param arguments the rg-style arguments, for example {@code "-i -e 'timeout'"}
+         * @param output    the output column carrying the matching-line details
+         * @return this builder
+         */
+
+
+        public FunctionChainBuilder grep(String input, String arguments, String output) {
+            this.ops.add(FunctionChainOp.grep(input, arguments, output));
+            return this;
+        }
+
+        /**
          * Builds the {@link FunctionChain}.
          *
          * @return the built function chain
+         * @throws MilvusClientException if a {@code grep} op is set on a chain whose stage is
+         *                               not {@link FunctionChainStage#QUERY_SCAN}; or if a
+         *                               non-empty projection is set on a chain that is not a
+         *                               named {@link FunctionChainStage#QUERY_SCAN} chain;
+         *                               or if an output column is null/empty, duplicated, or
+         *                               the reserved name {@code _original_idx}
          */
 
 
         public FunctionChain build() {
+            // a grep op requires a QUERY_SCAN stage; deferred to build() so fluent callers
+            // may chain .grep() before .stage(QUERY_SCAN) without an ordering trap
+            boolean hasGrep = ops.stream().anyMatch(op -> FunctionChainOp.OP_GREP.equals(op.getOp()));
+            if (hasGrep && stage != FunctionChainStage.QUERY_SCAN) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "grep requires a QUERY_SCAN stage");
+            }
+            if (!outputColumns.isEmpty()) {
+                if (stage != FunctionChainStage.QUERY_SCAN || name.isEmpty()) {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "output_columns requires a named QUERY_SCAN function chain");
+                }
+                for (String column : outputColumns) {
+                    if (column == null || column.isEmpty()) {
+                        throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                                "output_columns must not contain null or empty elements");
+                    }
+                }
+                if (new java.util.HashSet<>(outputColumns).size() != outputColumns.size()) {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "output_columns must be unique");
+                }
+                if (outputColumns.contains("_original_idx")) {
+                    throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                            "output_columns contains reserved name: _original_idx");
+                }
+            }
             return new FunctionChain(this);
         }
     }
