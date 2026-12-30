@@ -510,6 +510,92 @@ public class VectorService extends BaseService {
     }
 
     /**
+     * Executes an ordered batch of independent read-only search requests in a single RPC.
+     *
+     * @param blockingStub the gRPC blocking stub
+     * @param request the execute DQL request
+     * @return the per-item results, positionally aligned with the input requests
+     */
+
+
+    public ExecuteDqlResp executeDql(MilvusServiceGrpc.MilvusServiceBlockingStub blockingStub,
+                                     ExecuteDqlReq request) {
+        return executeDql(blockingStub, request, null);
+    }
+
+    public ExecuteDqlResp executeDql(MilvusServiceGrpc.MilvusServiceBlockingStub blockingStub,
+                                     ExecuteDqlReq request, String clusterId) {
+        List<SearchReq> searchReqs = request.getSearchReqs();
+        if (CollectionUtils.isEmpty(searchReqs)) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                    "executeDql requires a non-empty list of search requests");
+        }
+
+        ExecuteDQLRequest.Builder builder = ExecuteDQLRequest.newBuilder();
+        for (SearchReq searchReq : searchReqs) {
+            if (searchReq == null) {
+                throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                        "executeDql search requests must not contain null elements");
+            }
+            // resolve an empty databaseName to the connected database without mutating the
+            // caller-supplied SearchReq, exactly like searchAsync; execute_dql and search
+            // then target the same database
+            SearchRequest searchRequest = withSearchClusterId(
+                    vectorUtils.ConvertToGrpcSearchRequest(searchReq).toBuilder()
+                            .setDbName(actualDbName(searchReq.getDatabaseName()))
+                            .build(),
+                    clusterId);
+            builder.addRequests(DQLRequest.newBuilder()
+                    .setSearch(searchRequest)
+                    .build());
+        }
+        if (request.getMaxConcurrency() != null) {
+            builder.setMaxConcurrency(request.getMaxConcurrency());
+        }
+        if (request.getTimeoutMs() != null) {
+            builder.setTimeoutMs(request.getTimeoutMs());
+        }
+
+        ExecuteDQLResponse response = blockingStub.executeDQL(builder.build());
+        rpcUtils.handleResponse("ExecuteDQL", response.getStatus());
+
+        if (response.getResultsCount() != searchReqs.size()) {
+            throw new MilvusClientException(ErrorCode.SERVER_ERROR, String.format(
+                    "ExecuteDQL response result count mismatch: expected %d, got %d",
+                    searchReqs.size(), response.getResultsCount()));
+        }
+
+        ExecuteDqlResp.ExecuteDqlRespBuilder respBuilder = ExecuteDqlResp.builder();
+        for (DQLResult dqlResult : response.getResultsList()) {
+            respBuilder.addResult(convertDqlResult(dqlResult));
+        }
+        return respBuilder.build();
+    }
+
+    private ExecuteDqlResp.DqlResult convertDqlResult(DQLResult dqlResult) {
+        // The status-to-exception mapping mirrors RpcUtils.handleResponse (via the shared
+        // mapStatusToException helper), but must capture the per-item error instead of throwing
+        // it, so a failing item does not abort the batch.
+        io.milvus.grpc.Status status = dqlResult.getStatus();
+        MilvusClientException statusError = RpcUtils.mapStatusToException(status);
+        if (statusError != null) {
+            return ExecuteDqlResp.DqlResult.of(statusError);
+        }
+        if (!dqlResult.hasSearch()) {
+            return ExecuteDqlResp.DqlResult.of(
+                    new MilvusClientException(ErrorCode.SERVER_ERROR, "DQL item returned no search result"));
+        }
+        // an item-level OK status with a non-OK inner search status is captured per-item
+        // instead of throwing, so one bad item does not abort the whole batch
+        io.milvus.grpc.Status innerStatus = dqlResult.getSearch().getStatus();
+        MilvusClientException innerError = RpcUtils.mapStatusToException(innerStatus);
+        if (innerError != null) {
+            return ExecuteDqlResp.DqlResult.of(innerError);
+        }
+        return ExecuteDqlResp.DqlResult.of(convertSearchResponse("ExecuteDQL item search", dqlResult.getSearch(), true));
+    }
+
+    /**
      * Searches the specified collection, optionally routing the request to a cluster.
      *
      * @param blockingStub the gRPC blocking stub

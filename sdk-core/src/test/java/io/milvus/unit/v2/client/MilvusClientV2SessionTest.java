@@ -22,6 +22,7 @@ package io.milvus.unit.v2.client;
 import io.milvus.v2.client.MilvusClientV2;
 import io.milvus.v2.client.MilvusClientV2Session;
 import io.milvus.v2.exception.MilvusClientException;
+import io.milvus.v2.service.vector.request.ExecuteDqlReq;
 import io.milvus.v2.service.vector.request.GetReq;
 import io.milvus.v2.service.vector.request.HybridSearchReq;
 import io.milvus.v2.service.vector.request.QueryIteratorReq;
@@ -77,6 +78,7 @@ class MilvusClientV2SessionTest {
         assertNull(session.searchIteratorV2(SearchIteratorReqV2.builder().build()));
         assertNull(session.get(GetReq.builder().build()));
         assertNull(session.getAsync(GetReq.builder().build()));
+        assertNull(session.executeDql(ExecuteDqlReq.builder().build()));
     }
 
     @Test
@@ -94,6 +96,7 @@ class MilvusClientV2SessionTest {
         assertThrows(MilvusClientException.class, () -> session.searchIteratorV2(SearchIteratorReqV2.builder().build()));
         assertThrows(MilvusClientException.class, () -> session.get(GetReq.builder().build()));
         assertThrows(MilvusClientException.class, () -> session.getAsync(GetReq.builder().build()));
+        assertThrows(MilvusClientException.class, () -> session.executeDql(ExecuteDqlReq.builder().build()));
     }
 
     @Test
