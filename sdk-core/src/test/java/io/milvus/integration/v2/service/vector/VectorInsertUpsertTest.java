@@ -46,6 +46,11 @@ class VectorInsertUpsertTest extends BaseTest {
 
     Logger logger = LoggerFactory.getLogger(VectorInsertUpsertTest.class);
 
+    @org.junit.jupiter.api.AfterEach
+    void clearSchemaCache() {
+        io.milvus.common.utils.cache.SchemaCache.getInstance().clear();
+    }
+
     @Test
     void testInsert() {
 
@@ -220,5 +225,201 @@ class VectorInsertUpsertTest extends BaseTest {
         Assertions.assertEquals(1, rpcRequest.getFieldOpsCount());
         Assertions.assertEquals("vector", rpcRequest.getFieldOps(0).getFieldName());
         Assertions.assertEquals(io.milvus.grpc.FieldPartialUpdateOp.OpType.ARRAY_APPEND, rpcRequest.getFieldOps(0).getOp());
+    }
+
+    @Test
+    void testUpsertWithWriteCondition() {
+        MutationResult result = MutationResult.newBuilder()
+                .setUpsertCnt(1L)
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .addSuccIndex(0)
+                .build();
+        when(blockingStub.upsert(any())).thenReturn(result);
+        when(blockingStub.describeCollection(any())).thenReturn(describeCollectionWithVersion());
+        io.milvus.common.utils.cache.SchemaCache.getInstance().clear();
+
+        JsonObject jsonObject = new JsonObject();
+        List<Float> vectorList = new ArrayList<>();
+        vectorList.add(2.0f);
+        vectorList.add(3.0f);
+        jsonObject.add("vector", JsonUtils.toJsonTree(vectorList));
+        jsonObject.addProperty("id", 0L);
+        jsonObject.addProperty("version", 5L);
+        UpsertReq request = UpsertReq.builder()
+                .collectionName("test")
+                .data(Collections.singletonList(jsonObject))
+                .writeCondition(UpsertReq.WriteCondition.builder()
+                        .field("version")
+                        .op(UpsertReq.WriteCondition.Op.GT)
+                        .onMissing(UpsertReq.WriteCondition.MissingRowPolicy.SKIP_IF_MISSING)
+                        .build())
+                .build();
+
+        UpsertResp resp = client_v2.upsert(request);
+
+        ArgumentCaptor<UpsertRequest> captor = ArgumentCaptor.forClass(UpsertRequest.class);
+        verify(blockingStub).upsert(captor.capture());
+        UpsertRequest rpcRequest = captor.getValue();
+        Assertions.assertTrue(rpcRequest.getPartialUpdate());
+        Assertions.assertTrue(rpcRequest.hasWriteCondition());
+        Assertions.assertEquals("version", rpcRequest.getWriteCondition().getField());
+        Assertions.assertEquals(io.milvus.grpc.WriteCondition.Op.GT, rpcRequest.getWriteCondition().getOp());
+        Assertions.assertEquals(io.milvus.grpc.WriteCondition.MissingRowPolicy.SKIP_IF_MISSING,
+                rpcRequest.getWriteCondition().getOnMissing());
+        Assertions.assertEquals(Collections.singletonList(0), resp.getSuccIndex());
+    }
+
+    @Test
+    void testUpsertWithWriteConditionRejectsMissingVersionColumn() {
+        when(blockingStub.describeCollection(any())).thenReturn(describeCollectionWithVersion());
+        io.milvus.common.utils.cache.SchemaCache.getInstance().clear();
+
+        JsonObject jsonObject = new JsonObject();
+        List<Float> vectorList = new ArrayList<>();
+        vectorList.add(2.0f);
+        vectorList.add(3.0f);
+        jsonObject.add("vector", JsonUtils.toJsonTree(vectorList));
+        jsonObject.addProperty("id", 0L);
+        UpsertReq request = UpsertReq.builder()
+                .collectionName("test")
+                .data(Collections.singletonList(jsonObject))
+                .writeCondition(UpsertReq.WriteCondition.builder()
+                        .field("version")
+                        .op(UpsertReq.WriteCondition.Op.GTE)
+                        .build())
+                .build();
+
+        MilvusClientException exception = Assertions.assertThrows(MilvusClientException.class,
+                () -> client_v2.upsert(request));
+        Assertions.assertEquals(ErrorCode.INVALID_PARAMS, exception.getErrorCode());
+        Assertions.assertTrue(exception.getMessage().contains("write_condition version column must be supplied"));
+    }
+
+    @Test
+    void testUpsertWithWriteConditionRefreshesStaleSchema() {
+        // stale cached schema first omits the version field; the upsert schema-refresh
+        // retry (triggered by DataNotMatchException) re-describes and must succeed
+        MutationResult result = MutationResult.newBuilder()
+                .setUpsertCnt(1L)
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .addSuccIndex(0)
+                .build();
+        when(blockingStub.upsert(any())).thenReturn(result);
+        when(blockingStub.describeCollection(any()))
+                .thenReturn(describeCollectionWithoutVersion())
+                .thenReturn(describeCollectionWithVersion());
+        io.milvus.common.utils.cache.SchemaCache.getInstance().clear();
+
+        JsonObject jsonObject = new JsonObject();
+        List<Float> vectorList = new ArrayList<>();
+        vectorList.add(2.0f);
+        vectorList.add(3.0f);
+        jsonObject.add("vector", JsonUtils.toJsonTree(vectorList));
+        jsonObject.addProperty("id", 0L);
+        jsonObject.addProperty("version", 5L);
+        UpsertReq request = UpsertReq.builder()
+                .collectionName("test")
+                .data(Collections.singletonList(jsonObject))
+                .writeCondition(UpsertReq.WriteCondition.builder()
+                        .field("version")
+                        .op(UpsertReq.WriteCondition.Op.GT)
+                        .build())
+                .build();
+
+        UpsertResp resp = client_v2.upsert(request);
+
+        ArgumentCaptor<UpsertRequest> captor = ArgumentCaptor.forClass(UpsertRequest.class);
+        verify(blockingStub).upsert(captor.capture());
+        Assertions.assertTrue(captor.getValue().getPartialUpdate());
+        Assertions.assertTrue(captor.getValue().hasWriteCondition());
+        Assertions.assertEquals(Collections.singletonList(0), resp.getSuccIndex());
+    }
+
+    @Test
+    void testOrdinaryUpsertReturnsEmptySuccIndex() {
+        MutationResult result = MutationResult.newBuilder()
+                .setUpsertCnt(1L)
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .addSuccIndex(0)
+                .build();
+        when(blockingStub.upsert(any())).thenReturn(result);
+        when(blockingStub.describeCollection(any())).thenReturn(describeCollectionWithoutVersion());
+        io.milvus.common.utils.cache.SchemaCache.getInstance().clear();
+
+        JsonObject jsonObject = new JsonObject();
+        List<Float> vectorList = new ArrayList<>();
+        vectorList.add(2.0f);
+        vectorList.add(3.0f);
+        jsonObject.add("vector", JsonUtils.toJsonTree(vectorList));
+        jsonObject.addProperty("id", 0L);
+        UpsertReq request = UpsertReq.builder()
+                .collectionName("test")
+                .data(Collections.singletonList(jsonObject))
+                .build();
+
+        UpsertResp resp = client_v2.upsert(request);
+
+        // succ_index is only populated for conditional upserts; an ordinary upsert keeps it empty
+        Assertions.assertTrue(resp.getSuccIndex().isEmpty());
+    }
+
+    private static DescribeCollectionResponse describeCollectionWithoutVersion() {
+        CollectionSchema collectionSchema = CollectionSchema.newBuilder()
+                .setDescription("test")
+                .addFields(FieldSchema.newBuilder()
+                        .setName("id")
+                        .setDataType(DataType.Int64)
+                        .setIsPrimaryKey(Boolean.TRUE)
+                        .setAutoID(Boolean.FALSE)
+                        .build())
+                .addFields(FieldSchema.newBuilder()
+                        .setName("vector")
+                        .setDataType(DataType.FloatVector)
+                        .addTypeParams(KeyValuePair.newBuilder().setKey("dim").setValue("2").build())
+                        .setIsPrimaryKey(Boolean.FALSE)
+                        .setAutoID(Boolean.FALSE)
+                        .build())
+                .setEnableDynamicField(Boolean.FALSE)
+                .build();
+        return DescribeCollectionResponse.newBuilder()
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .setCollectionName("test")
+                .setSchema(collectionSchema)
+                .setNumPartitions(1)
+                .setCreatedUtcTimestamp(0)
+                .build();
+    }
+
+    private static DescribeCollectionResponse describeCollectionWithVersion() {
+        CollectionSchema collectionSchema = CollectionSchema.newBuilder()
+                .setDescription("test")
+                .addFields(FieldSchema.newBuilder()
+                        .setName("id")
+                        .setDataType(DataType.Int64)
+                        .setIsPrimaryKey(Boolean.TRUE)
+                        .setAutoID(Boolean.FALSE)
+                        .build())
+                .addFields(FieldSchema.newBuilder()
+                        .setName("vector")
+                        .setDataType(DataType.FloatVector)
+                        .addTypeParams(KeyValuePair.newBuilder().setKey("dim").setValue("2").build())
+                        .setIsPrimaryKey(Boolean.FALSE)
+                        .setAutoID(Boolean.FALSE)
+                        .build())
+                .addFields(FieldSchema.newBuilder()
+                        .setName("version")
+                        .setDataType(DataType.Int64)
+                        .setIsPrimaryKey(Boolean.FALSE)
+                        .setAutoID(Boolean.FALSE)
+                        .build())
+                .setEnableDynamicField(Boolean.FALSE)
+                .build();
+        return DescribeCollectionResponse.newBuilder()
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .setCollectionName("test")
+                .setSchema(collectionSchema)
+                .setNumPartitions(1)
+                .setCreatedUtcTimestamp(0)
+                .build();
     }
 }

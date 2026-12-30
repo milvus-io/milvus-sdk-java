@@ -741,7 +741,9 @@ public class BuilderConventionTest {
         config.setIgnoredMethods(Arrays.asList("topK", "setTopK", "getTopK", "searchAggregation", "setSearchAggregation", "getSearchAggregation"));
         VerifyClass(SearchReq.class.getName(), config);
         config.clearIgnoredMethods();
+        config.setIgnoredMethods(Arrays.asList("isPartialUpdate", "setPartialUpdate"));
         VerifyClass(UpsertReq.class.getName(), config);
+        config.clearIgnoredMethods();
 
         VerifyClass(DeleteResp.class.getName(), config);
         VerifyClass(InsertResp.class.getName(), config);

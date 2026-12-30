@@ -228,6 +228,7 @@ public class VectorService extends BaseService {
                     .upsertCnt(0L)
                     .primaryKeys(new ArrayList<>())
                     .cost(0L)
+                    .succIndex(new ArrayList<>())
                     .build();
         }
         return upsert(blockingStub, request, true);
@@ -277,11 +278,17 @@ public class VectorService extends BaseService {
         } else if (response.getIDs().hasStrId()) {
             ids = new ArrayList<>(response.getIDs().getStrId().getDataList());
         }
-        return UpsertResp.builder()
+        UpsertResp.UpsertRespBuilder respBuilder = UpsertResp.builder()
                 .upsertCnt(response.getUpsertCnt())
                 .primaryKeys(ids)
-                .cost(getCost(response.getStatus()))
-                .build();
+                .cost(getCost(response.getStatus()));
+        // pymilvus parity: succ_index is only meaningful for a conditional upsert; for an
+        // ordinary upsert it stays empty so callers do not mistake the server's sequential
+        // index list for conditional per-row results
+        if (request.getWriteCondition() != null) {
+            respBuilder.succIndex(new ArrayList<>(response.getSuccIndexList()));
+        }
+        return respBuilder.build();
     }
 
     private QueryRequest buildQueryRequest(MilvusServiceGrpc.MilvusServiceBlockingStub blockingStub,
