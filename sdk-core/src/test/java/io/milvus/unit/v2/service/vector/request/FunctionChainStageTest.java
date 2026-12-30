@@ -45,6 +45,8 @@ class FunctionChainStageTest {
                 FunctionChainStage.L2_RERANK.toGrpc());
         assertEquals(io.milvus.grpc.FunctionChainStage.FunctionChainStagePostProcess,
                 FunctionChainStage.POST_PROCESS.toGrpc());
-        assertEquals(7, FunctionChainStage.values().length);
+        assertEquals(io.milvus.grpc.FunctionChainStage.FunctionChainStageQueryScan,
+                FunctionChainStage.QUERY_SCAN.toGrpc());
+        assertEquals(8, FunctionChainStage.values().length);
     }
 }

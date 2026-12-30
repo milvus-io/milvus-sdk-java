@@ -67,6 +67,8 @@ class FunctionChainOpTest {
         assertEquals(Arrays.asList("$score"), op.getInputs());
         assertEquals(Collections.singletonList("$score"), op.getOutputs());
         assertEquals(params, op.getParams());
+        assertNotNull(op.toString());
+        assertTrue(op.toString().contains("sort"));
     }
 
     @Test
