@@ -490,4 +490,89 @@ class VectorSearchTest extends BaseTest {
                 .findFirst()
                 .orElse(null);
     }
+
+    @Test
+    void testExecuteDqlBuildsBatchAndDecodesResults() {
+        SearchResults okResults = SearchResults.newBuilder()
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .setResults(SearchResultData.newBuilder()
+                        .setTopK(1)
+                        .setNumQueries(1)
+                        .addTopks(1)
+                        .addScores(0.9f)
+                        .setIds(io.milvus.grpc.IDs.newBuilder()
+                                .setIntId(LongArray.newBuilder().addData(10L).build())
+                                .build())
+                        .addFieldsData(FieldData.newBuilder()
+                                .setFieldName("id")
+                                .setType(DataType.Int64)
+                                .setScalars(ScalarField.newBuilder()
+                                        .setLongData(LongArray.newBuilder().addData(10L).build())
+                                        .build())
+                                .build())
+                        .build())
+                .build();
+        ExecuteDQLResponse response = ExecuteDQLResponse.newBuilder()
+                .setStatus(Status.newBuilder().setCode(0).build())
+                .addResults(DQLResult.newBuilder()
+                        .setStatus(Status.newBuilder().setCode(0).build())
+                        .setSearch(okResults)
+                        .build())
+                .addResults(DQLResult.newBuilder()
+                        .setStatus(Status.newBuilder()
+                                .setCode(1)
+                                .setReason("out of budget")
+                                .build())
+                        .build())
+                .build();
+        when(blockingStub.executeDQL(any())).thenReturn(response);
+
+        List<Float> vectorList = Arrays.asList(1.0f, 2.0f);
+        ExecuteDqlResp resp = client_v2.executeDql(ExecuteDqlReq.builder()
+                .addSearchReq(SearchReq.builder()
+                        .collectionName("test")
+                        .data(Collections.singletonList(new FloatVec(vectorList)))
+                        .limit(10)
+                        .build())
+                .addSearchReq(SearchReq.builder()
+                        .collectionName("test")
+                        .data(Collections.singletonList(new FloatVec(vectorList)))
+                        .limit(5)
+                        .build())
+                .maxConcurrency(2)
+                .timeoutMs(300L)
+                .build());
+
+        ArgumentCaptor<ExecuteDQLRequest> captor = ArgumentCaptor.forClass(ExecuteDQLRequest.class);
+        verify(blockingStub).executeDQL(captor.capture());
+        ExecuteDQLRequest rpcRequest = captor.getValue();
+        Assertions.assertEquals(2, rpcRequest.getRequestsCount());
+        Assertions.assertEquals(2, rpcRequest.getMaxConcurrency());
+        Assertions.assertEquals(300L, rpcRequest.getTimeoutMs());
+        Assertions.assertEquals("test", rpcRequest.getRequests(0).getSearch().getCollectionName());
+        Assertions.assertEquals("10", getSearchParam(rpcRequest.getRequests(0).getSearch(), "topk"));
+        Assertions.assertEquals("5", getSearchParam(rpcRequest.getRequests(1).getSearch(), "topk"));
+
+        Assertions.assertEquals(2, resp.getResults().size());
+        Assertions.assertTrue(resp.getResults().get(0).isOk());
+        Assertions.assertNotNull(resp.getResults().get(0).getSearchResp());
+        Assertions.assertEquals(1, resp.getResults().get(0).getSearchResp().getSearchResults().size());
+        Assertions.assertEquals(1, resp.getResults().get(0).getSearchResp().getSearchResults().get(0).size());
+        Assertions.assertEquals(10L, resp.getResults().get(0).getSearchResp().getSearchResults().get(0).get(0).getId());
+        Assertions.assertFalse(resp.getResults().get(1).isOk());
+        Assertions.assertNull(resp.getResults().get(1).getSearchResp());
+        Assertions.assertNotNull(resp.getResults().get(1).getError());
+        Assertions.assertTrue(resp.getResults().get(1).getError().getMessage().contains("out of budget"));
+    }
+
+    @Test
+    void testExecuteDqlRejectsEmptyBatch() {
+        MilvusClientException ex = Assertions.assertThrows(MilvusClientException.class,
+                () -> client_v2.executeDql(ExecuteDqlReq.builder().build()));
+        Assertions.assertEquals(ErrorCode.INVALID_PARAMS, ex.getErrorCode());
+    }
+
+    private String getSearchParam(SearchRequest request, String key) {
+        return getParam(request.getSearchParamsList(), key);
+    }
 }

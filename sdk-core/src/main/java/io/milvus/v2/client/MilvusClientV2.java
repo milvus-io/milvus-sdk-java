@@ -343,6 +343,16 @@ public class MilvusClientV2 {
         }
     }
 
+    // executeDql carries its own server-side timeoutMs execution budget, so it uses the raw
+    // stub without the client-wide gRPC deadline; applying both would raise DEADLINE_EXCEEDED
+    // before the server returns per-item results (pymilvus parity)
+    private MilvusServiceGrpc.MilvusServiceBlockingStub getRawRpcStub() {
+        if (blockingStub == null) {
+            throw new MilvusClientException(ErrorCode.CLIENT_ERROR, "MilvusClient is closed");
+        }
+        return blockingStub;
+    }
+
     private MilvusServiceGrpc.MilvusServiceFutureStub getFutureRpcStub() {
         if (futureStub == null) {
             throw new MilvusClientException(ErrorCode.CLIENT_ERROR, "MilvusClient is closed");
@@ -1474,6 +1484,47 @@ public class MilvusClientV2 {
 
     public SearchResp search(SearchReq request) {
         return search(request, null);
+    }
+
+    /**
+     * Executes an ordered batch of independent read-only search requests in a single RPC.
+     *
+     * <p>Each {@link ExecuteDqlReq#getSearchReqs()} item may target a different database
+     * and collection. Results are returned in the same positional order as the requests;
+     * a per-item server failure is captured in
+     * {@link ExecuteDqlResp.DqlResult#getError()} rather than aborting the batch.</p>
+     *
+     * @param request the execute DQL request
+     * @return the per-item results, positionally aligned with the input requests
+     */
+
+
+    public ExecuteDqlResp executeDql(ExecuteDqlReq request) {
+        return executeDql(request, null);
+    }
+
+    ExecuteDqlResp executeDql(ExecuteDqlReq request, String clusterId) {
+        String collection = "";
+        if (request != null && request.getSearchReqs() != null && !request.getSearchReqs().isEmpty()) {
+            java.util.LinkedHashSet<String> collections = new java.util.LinkedHashSet<>();
+            for (SearchReq searchReq : request.getSearchReqs()) {
+                if (searchReq != null && searchReq.getCollectionName() != null) {
+                    collections.add(searchReq.getCollectionName());
+                }
+            }
+            // a batch spanning multiple collections uses a "batch" placeholder so the
+            // telemetry bucket does not become a per-combination key; single-collection
+            // batches keep the per-collection label for filtering
+            if (collections.size() == 1) {
+                collection = collections.iterator().next();
+            } else if (collections.size() > 1) {
+                collection = "batch";
+            }
+        }
+        return recordLogicalOperation("ExecuteDql", collection,
+                () -> rpcUtils.retry(() -> vectorService.executeDql(
+                        request != null && request.getTimeoutMs() != null ? this.getRawRpcStub() : this.getRpcStub(),
+                        request, clusterId)));
     }
 
     SearchResp search(SearchReq request, String clusterId) {
