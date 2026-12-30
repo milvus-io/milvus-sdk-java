@@ -156,6 +156,34 @@ public class MilvusClientV2Session {
     }
 
     /**
+     * Matches a VarChar/Text field using a QueryScan grep chain in the bound cluster.
+     * See {@link MilvusClientV2#grep(GrepReq)}.
+     *
+     * @param request grep request
+     * @return {@link QueryResp}
+     */
+
+
+    public QueryResp grep(GrepReq request) {
+        ensureOpen();
+        return parent.grep(request, clusterId);
+    }
+
+    /**
+     * Matches a VarChar/Text field using a QueryScan grep chain asynchronously in the
+     * bound cluster. See {@link MilvusClientV2#grepAsync(GrepReq)}.
+     *
+     * @param request grep request
+     * @return a future completed with {@link QueryResp}, or exceptionally when the operation fails
+     */
+
+
+    public CompletableFuture<QueryResp> grepAsync(GrepReq request) {
+        ensureOpen();
+        return parent.grepAsync(request, clusterId);
+    }
+
+    /**
      * Creates a query iterator in the bound cluster. See {@link MilvusClientV2#queryIterator(QueryIteratorReq)}.
      *
      * @param request query iterator request

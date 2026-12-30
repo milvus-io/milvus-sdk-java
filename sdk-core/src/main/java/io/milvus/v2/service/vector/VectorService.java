@@ -334,6 +334,94 @@ public class VectorService extends BaseService {
     }
 
     /**
+     * Matches a VarChar/Text field using a QueryScan grep chain.
+     *
+     * @param blockingStub the gRPC blocking stub
+     * @param request the grep request
+     * @return the query response containing the matching entities plus the match field
+     */
+
+
+    public QueryResp grep(MilvusServiceGrpc.MilvusServiceBlockingStub blockingStub, GrepReq request) {
+        return grep(blockingStub, request, null);
+    }
+
+    public QueryResp grep(MilvusServiceGrpc.MilvusServiceBlockingStub blockingStub,
+                          GrepReq request, String clusterId) {
+        return query(blockingStub, buildGrepQueryReq(request), clusterId);
+    }
+
+    private QueryReq buildGrepQueryReq(GrepReq request) {
+        String textField = request.getTextField();
+        String args = request.getArgs();
+        String matchField = request.getMatchField();
+        // pymilvus checks that the trimmed text/match fields are non-empty (the original
+        // values are forwarded unchanged)
+        if (textField == null || textField.trim().isEmpty()) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS, "grep text_field must be a non-empty string");
+        }
+        if (args == null || args.trim().isEmpty()) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS, "grep args must be a non-empty string");
+        }
+        if (matchField == null || matchField.trim().isEmpty()) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS, "grep match_field must be a non-empty string");
+        }
+        if (matchField.trim().equals(textField.trim())) {
+            throw new MilvusClientException(ErrorCode.INVALID_PARAMS,
+                    "grep match_field must not be the same as text_field");
+        }
+
+        io.milvus.v2.service.vector.request.FunctionChain chain =
+                io.milvus.v2.service.vector.request.FunctionChain.builder()
+                        .stage(io.milvus.v2.service.vector.request.FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .outputColumns(Collections.singletonList(matchField))
+                        .grep(textField, args, matchField)
+                        .build();
+
+        return QueryReq.builder()
+                .collectionName(request.getCollectionName())
+                .databaseName(request.getDatabaseName())
+                .filter(request.getFilter())
+                .outputFields(request.getOutputFields())
+                .limit(request.getLimit())
+                .offset(request.getOffset())
+                .partitionNames(request.getPartitionNames())
+                .ignoreGrowing(request.isIgnoreGrowing())
+                .consistencyLevel(request.getConsistencyLevel())
+                .timezone(request.getTimezone())
+                .filterTemplateValues(request.getFilterTemplateValues())
+                .queryParams(request.getQueryParams())
+                .rlsPrincipal(request.getRlsPrincipal())
+                .skipRls(request.getSkipRls())
+                .functionChains(Collections.singletonList(chain))
+                .build();
+    }
+
+    /**
+     * Matches a VarChar/Text field using a QueryScan grep chain asynchronously.
+     *
+     * @param futureStubSupplier supplies the gRPC future stub for each retry attempt
+     * @param request the grep request
+     * @param clusterId the target cluster ID, or {@code null} to use the default routing
+     * @param retryUtils the retry utility used to retry failed queries
+     * @return a future resolving to the query response containing the matching entities plus the match field
+     */
+
+
+    public CompletableFuture<QueryResp> grepAsync(
+            Supplier<MilvusServiceGrpc.MilvusServiceFutureStub> futureStubSupplier,
+            GrepReq request, String clusterId, RpcUtils retryUtils) {
+        final QueryReq queryReq;
+        try {
+            queryReq = buildGrepQueryReq(request);
+        } catch (Throwable throwable) {
+            return failedFuture(throwable);
+        }
+        return queryAsync(futureStubSupplier, queryReq, clusterId, retryUtils);
+    }
+
+    /**
      * Queries entities asynchronously, with retry support.
      *
      * @param futureStubSupplier supplies the gRPC future stub for each retry attempt

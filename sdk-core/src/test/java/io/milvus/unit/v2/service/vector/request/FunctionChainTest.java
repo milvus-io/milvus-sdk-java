@@ -29,6 +29,8 @@ import io.milvus.v2.service.vector.request.FunctionChainStage;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -119,5 +121,132 @@ class FunctionChainTest {
         assertEquals(1, grpc.getOpsCount());
         assertEquals("limit", grpc.getOps(0).getOp());
         assertNotNull(chain.toString());
+        assertTrue(chain.toString().contains("chain"));
+    }
+
+    @Test
+    void grepBuildsQueryScanChain() {
+        FunctionChain chain = FunctionChain.builder()
+                .stage(FunctionChainStage.QUERY_SCAN)
+                .name("grep")
+                .outputColumns(java.util.Collections.singletonList("matches"))
+                .grep("content", "-i -e 'timeout'", "matches")
+                .build();
+
+        assertEquals(FunctionChainStage.QUERY_SCAN, chain.getStage());
+        assertEquals("grep", chain.getName());
+        assertEquals(java.util.Collections.singletonList("matches"), chain.getOutputColumns());
+        assertEquals(1, chain.getOps().size());
+        FunctionChainOp op = chain.getOps().get(0);
+        assertEquals(FunctionChainOp.OP_GREP, op.getOp());
+        assertEquals(java.util.Collections.singletonList("content"), op.getInputs());
+        assertEquals(java.util.Collections.singletonList("matches"), op.getOutputs());
+        assertEquals("-i -e 'timeout'", op.getParams().get("arguments").toGrpc().getStringValue());
+
+        io.milvus.grpc.FunctionChain grpc = chain.toGrpc();
+        assertEquals(io.milvus.grpc.FunctionChainStage.FunctionChainStageQueryScan, grpc.getStage());
+        assertEquals(java.util.Collections.singletonList("matches"), grpc.getOutputColumnsList());
+        assertEquals("grep", grpc.getOps(0).getOp());
+        assertEquals("-i -e 'timeout'", grpc.getOps(0).getParamsOrThrow("arguments").getStringValue());
+    }
+
+    @Test
+    void grepRequiresQueryScanStage() {
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.L2_RERANK)
+                        .grep("content", "-e 'x'", "matches")
+                        .build());
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .grep("", "-e 'x'", "matches"));
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .grep("content", null, "matches"));
+        // empty/whitespace-only arguments are rejected, matching VectorService.buildGrepQueryReq
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .grep("content", "", "matches"));
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .grep("content", "   ", "matches"));
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .grep("content", "-e 'x'", ""));
+    }
+
+    @Test
+    void grepMayBeChainedBeforeStageQueryScan() {
+        FunctionChain chain = FunctionChain.builder()
+                .grep("content", "-e 'x'", "matches")
+                .stage(FunctionChainStage.QUERY_SCAN)
+                .name("grep")
+                .build();
+        assertEquals(FunctionChainStage.QUERY_SCAN, chain.getStage());
+        assertEquals(FunctionChainOp.OP_GREP, chain.getOps().get(0).getOp());
+    }
+
+    @Test
+    void outputColumnsRequireNamedQueryScanChain() {
+        // a non-empty projection on a non-QUERY_SCAN chain
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.L2_RERANK)
+                        .outputColumns(java.util.Collections.singletonList("matches"))
+                        .build());
+        // a non-empty projection on an unnamed QUERY_SCAN chain
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .outputColumns(java.util.Collections.singletonList("matches"))
+                        .build());
+        // an empty projection is always allowed
+        FunctionChain chain = FunctionChain.builder()
+                .stage(FunctionChainStage.L2_RERANK)
+                .outputColumns(java.util.Collections.emptyList())
+                .limit(10)
+                .build();
+        assertEquals(FunctionChainStage.L2_RERANK, chain.getStage());
+    }
+
+    @Test
+    void outputColumnsRejectDuplicateAndReservedNames() {
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .outputColumns(Arrays.asList("matches", "matches"))
+                        .grep("content", "-e 'x'", "matches")
+                        .build());
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .outputColumns(java.util.Collections.singletonList("_original_idx"))
+                        .grep("content", "-e 'x'", "_original_idx")
+                        .build());
+    }
+
+    @Test
+    void outputColumnsRejectNullAndEmptyElements() {
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .outputColumns(java.util.Arrays.asList("matches", null))
+                        .grep("content", "-e 'x'", "matches")
+                        .build());
+        assertThrows(MilvusClientException.class,
+                () -> FunctionChain.builder()
+                        .stage(FunctionChainStage.QUERY_SCAN)
+                        .name("grep")
+                        .outputColumns(java.util.Arrays.asList("matches", ""))
+                        .grep("content", "-e 'x'", "matches")
+                        .build());
     }
 }
